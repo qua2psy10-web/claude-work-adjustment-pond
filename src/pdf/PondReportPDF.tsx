@@ -7,7 +7,7 @@ import type { DischargeCalcResult } from '../calc/discharge'
 import { prefectureStandards } from '../standards/ibaraki'
 import { calcRainfallIntensity, calcPeakFlow } from '../calc/hydrology'
 import { FOREST_STANDARDS } from '../standards/forest'
-import { forestIntensity, forestStorageAt, type ForestDesign } from '../calc/forest'
+import { forestStorageAt, type ForestDesign } from '../calc/forest'
 import { XYChart, PondSection } from './charts'
 import { ForestBasinPage, ForestSpillwaySection } from './ForestSections'
 
@@ -158,17 +158,15 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
   const isForest = basic.basis === 'forest'
   const fr = forest?.result
   const forestStandard = FOREST_STANDARDS[basic.prefecture]
-  const forestRegion = forest ? forestStandard.regions[forest.input.region] : undefined
-  const forestCoeff = forestRegion?.rainfall[basic.returnPeriodYears]
-  const coeff = isForest ? forestCoeff : standard?.rainfallCoefficients[basic.returnPeriodYears]
+  const region = standard?.rainfall.regions[basic.rainfallRegion]
+  const coeff = region?.coefficients[basic.returnPeriodYears]
   const runoffC = isForest ? fr?.designRunoff ?? 0 : standard?.runoffCoefficients[basic.landUse] ?? 0
   const basisTitle = isForest ? '林地開発許可（森林法）' : '防災調整池（恒久施設）'
-  const formula = isForest ? 'r = a / (t^n + b)' : 'r = a / (t + b)^n'
-  const intensityAt = (t: number) =>
-    forestCoeff ? forestIntensity(t, forestCoeff) : calcRainfallIntensity(t, basic.returnPeriodYears, standard)
+  const formula = 'r = a / (t^n + b)'
+  const intensityAt = (t: number) => (coeff ? calcRainfallIntensity(t, coeff) : 0)
   const storageAt = (t: number, q: number) =>
-    fr && forestCoeff
-      ? forestStorageAt(t, forestCoeff, fr.rcMmhr, fr.designRunoff, fr.basinAreaHa)
+    fr && coeff
+      ? forestStorageAt(t, coeff, fr.rcMmhr, fr.designRunoff, fr.basinAreaHa)
       : Math.max(0, (q - basic.allowableDischargeM3s) * t * 60)
   // 最大となる継続時間が表・グラフに収まるよう範囲を決める
   const tMax = fr && fr.criticalDurationMin > 360 ? 1440 : 360
@@ -257,7 +255,7 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
           <KVRow label="都道府県" value={prefectureName} />
           <KVRow label="流域面積 A (ha)" value={f3(basic.basinAreaHa)} />
           {!isForest && <KVRow label="土地利用区分" value={LAND_USE_LABELS[basic.landUse] ?? basic.landUse} />}
-          {forestRegion && <KVRow label="降雨強度式の地域" value={forestRegion.name} />}
+          <KVRow label="降雨強度式の地域" value={region?.name ?? '－'} />
           <KVRow label="流出係数 f" value={f3(runoffC)} />
           <KVRow label="許容放流量 Qa (m³/s)" value={f3(basic.allowableDischargeM3s)} />
           <KVRow label="洪水到達時間 tc (min)" value={f1(hydrologyInput.concentrationTimeMin)} last />
@@ -272,7 +270,7 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
         <Text style={styles.sectionTitle}>{sec(1)} {fr ? '必要調節容量' : '流域条件及び必要調節容量'}</Text>
 
         <View style={styles.table}>
-          <KVRow label="降雨強度式名称" value={forestRegion ? `${forestRegion.name}（${forestStandard.rainfallSource}）` : 'タルボット型'} />
+          <KVRow label="降雨強度式名称" value={region ? `${region.name}（${standard.rainfall.source}）` : '－'} />
           <KVRow label="確率年（年）" value={String(basic.returnPeriodYears)} />
           <KVRow
             label="計算時使用降雨強度式"
@@ -295,9 +293,7 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
           {hydrologyResult && coeff && (
             <>
               <Text style={styles.calcLine}>
-                r(tc) = {isForest
-                  ? `${coeff.a.toFixed(3)} / (${f1(hydrologyInput.concentrationTimeMin)}^${coeff.n.toFixed(4)} + ${coeff.b.toFixed(4)})`
-                  : `${coeff.a.toFixed(3)} / (${f1(hydrologyInput.concentrationTimeMin)} + ${coeff.b.toFixed(4)})^${coeff.n.toFixed(4)}`}
+                r(tc) = {`${coeff.a.toFixed(3)} / (${f1(hydrologyInput.concentrationTimeMin)}^${coeff.n.toFixed(4)} + ${coeff.b.toFixed(4)})`}
                 {' '}= {f3(intensityAt(hydrologyInput.concentrationTimeMin))} (mm/hr)
               </Text>
               <Text style={styles.calcLine}>
@@ -398,7 +394,7 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
                 y: floodStorageM3,
                 label: `Vmax = ${fi(floodStorageM3)} m³ (t = ${hydrologyResult.criticalDurationMin} min)`,
               } : undefined}
-              legendPos="tl"
+              legendPos={hydrologyResult && hydrologyResult.criticalDurationMin < tMax * 0.4 ? 'tr' : 'tl'}
             />
             {hydrologyResult && !noControl && (
               <Text style={[styles.calcLine, { marginLeft: 14 }]}>
@@ -579,7 +575,7 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
         <View style={styles.table}>
           <ItemHeader />
           <ItemRow item="流出域面積 A" unit="ha" value={f3(basic.basinAreaHa)} />
-          <ItemRow item="降雨強度式" unit="－" value={isForest ? 'r=a/(t^n+b)' : 'r=a/(t+b)^n'} note={coeff ? `a=${coeff.a.toFixed(1)} b=${coeff.b.toFixed(1)} n=${coeff.n.toFixed(4)}` : ''} />
+          <ItemRow item="降雨強度式" unit="－" value="r=a/(t^n+b)" note={coeff ? `a=${coeff.a.toFixed(1)} b=${coeff.b.toFixed(1)} n=${coeff.n.toFixed(4)}` : ''} />
           <ItemRow item="計画降雨超過確率" unit="年" value={String(basic.returnPeriodYears)} />
           <ItemRow item="流出率 f" unit="－" value={f3(runoffC)} note={isForest ? '開発中・開発後の大きい値' : LAND_USE_LABELS[basic.landUse] ?? ''} />
           <ItemRow item="洪水到達時間" unit="min" value={f1(hydrologyInput.concentrationTimeMin)} />

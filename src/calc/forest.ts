@@ -1,15 +1,15 @@
-import { calcPeakFlow } from './hydrology'
+import { calcPeakFlow, calcRainfallIntensity } from './hydrology'
+import type { RainfallCoefficients } from '../standards/rainfall'
 import { WEIR_COEFF } from './discharge'
 import {
-  COVERS, FOREST_RUNOFF, FOREST_STANDARDS, SPILLWAY_RETURN_PERIOD,
-  type DamType, type ForestCover, type ForestRainfallCoefficients, type Permeability,
+  COVERS, FOREST_RUNOFF, SPILLWAY_RETURN_PERIOD,
+  type DamType, type ForestCover, type Permeability,
 } from '../standards/forest'
 
 export type ForestPhase = 'before' | 'during' | 'after'
 export type CoverValues = Record<ForestCover, number>
 
 export interface ForestInput {
-  region: string
   permeability: Permeability
   areas: Record<ForestPhase, CoverValues>         // 地表状態別面積 (ha)
   coefficients: Record<ForestPhase, CoverValues>  // 採用流出係数
@@ -59,9 +59,8 @@ export function defaultForestCoefficients(p: Permeability): ForestInput['coeffic
   return { before: pick(0), during: pick(1), after: pick(1) }
 }
 
-export function defaultForestInput(prefecture: string): ForestInput {
+export function defaultForestInput(): ForestInput {
   return {
-    region: Object.keys(FOREST_STANDARDS[prefecture].regions)[0],
     permeability: 'mid',
     areas: { before: zero(), during: zero(), after: zero() },
     coefficients: defaultForestCoefficients('mid'),
@@ -70,10 +69,6 @@ export function defaultForestInput(prefecture: string): ForestInput {
     developmentAreaHa: 0, sedimentRate: 400, sedimentYears: 1,
     damType: 'excavated', spillwayWidthM: 3,
   }
-}
-
-export function forestIntensity(t: number, { a, b, n }: ForestRainfallCoefficients): number {
-  return a / (Math.pow(t, n) + b)
 }
 
 // 流域面積に応じた単位時間（分）。500haを超える流域は基準表の対象外
@@ -85,15 +80,15 @@ export const sumAreas = (v: CoverValues) => COVERS.reduce((s, k) => s + v[k], 0)
 
 // 簡便式 V = (ri − rc/2)・60・ti・f・A / 360 [m³]
 export function forestStorageAt(
-  t: number, coeff: ForestRainfallCoefficients, rc: number, f: number, areaHa: number,
+  t: number, coeff: RainfallCoefficients, rc: number, f: number, areaHa: number,
 ): number {
-  return Math.max(0, ((forestIntensity(t, coeff) - rc / 2) * 60 * t * f * areaHa) / 360)
+  return Math.max(0, ((calcRainfallIntensity(t, coeff) - rc / 2) * 60 * t * f * areaHa) / 360)
 }
 
 export const MAX_DURATION_MIN = 1440
 
 export function calcForestStorage(
-  coeff: ForestRainfallCoefficients, rc: number, f: number, areaHa: number,
+  coeff: RainfallCoefficients, rc: number, f: number, areaHa: number,
 ): { volumeM3: number; durationMin: number } {
   let best = { volumeM3: 0, durationMin: 1 }
   for (let t = 1; t <= MAX_DURATION_MIN; t++) {
@@ -106,12 +101,11 @@ export function calcForestStorage(
 const PHASE_LABELS: Record<ForestPhase, string> = { before: '開発前', during: '開発中', after: '開発後' }
 
 export function calcForest(
-  input: ForestInput, prefecture: string, returnPeriod: number,
+  input: ForestInput, rainfall: Record<number, RainfallCoefficients> | undefined, returnPeriod: number,
 ): { result: ForestResult | null; errors: string[] } {
   const errors: string[] = []
-  const rainfall = FOREST_STANDARDS[prefecture]?.regions[input.region]?.rainfall
   const coeff = rainfall?.[returnPeriod]
-  if (!coeff) return { result: null, errors: ['降雨強度式の地域または確率年が選択されていません。'] }
+  if (!rainfall || !coeff) return { result: null, errors: ['降雨強度式の地域または確率年が選択されていません。'] }
 
   const area = sumAreas(input.areas.before)
   if (area <= 0) return { result: null, errors: ['開発前の地表状態別面積を入力してください。'] }
@@ -144,7 +138,7 @@ export function calcForest(
     COVERS.reduce((s, k) => s + input.areas[p][k] * input.coefficients[p][k], 0) / area
   const runoff = { before: composite('before'), during: composite('during'), after: composite('after') }
   const f = Math.max(runoff.during, runoff.after)
-  const r = forestIntensity(tc, coeff)
+  const r = calcRainfallIntensity(tc, coeff)
   const peakBefore = calcPeakFlow(runoff.before, r, area)
   const peakDesign = calcPeakFlow(f, r, area)
 
@@ -168,7 +162,7 @@ export function calcForest(
   // 余水吐: 200年確率ピーク流量の1.2倍（コンクリートダム）、フィルダムはさらに1.2倍
   let spillway: ForestResult['spillway'] = null
   if (input.damType !== 'excavated') {
-    const r200 = forestIntensity(tc, rainfall[SPILLWAY_RETURN_PERIOD])
+    const r200 = calcRainfallIntensity(tc, rainfall[SPILLWAY_RETURN_PERIOD])
     const factor = input.damType === 'fill' ? 1.44 : 1.2
     const q = factor * calcPeakFlow(f, r200, area)
     spillway = {
@@ -196,7 +190,7 @@ export function calcForest(
       downstreamAllowableM3s: downstreamQ,
       allowableDischargeM3s: allowable.q, allowableBasis: allowable.basis,
       rcMmhr: rc, floodStorageM3: floodStorage, criticalDurationMin: storage.durationMin,
-      criticalIntensityMmhr: forestIntensity(storage.durationMin, coeff),
+      criticalIntensityMmhr: calcRainfallIntensity(storage.durationMin, coeff),
       sedimentAreaHa: sedimentArea, sedimentM3: Math.ceil(sediment - 1e-6),
       requiredStorageM3: floodStorage + Math.ceil(sediment - 1e-6),
       spillway,

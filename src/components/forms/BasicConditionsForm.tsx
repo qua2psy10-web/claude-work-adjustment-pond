@@ -76,6 +76,20 @@ export function BasicConditionsForm({ value, standard, onChange }: Props) {
             ))}
           </select>
         </div>
+        <div className="col-span-2">
+          <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="rainfall-region">降雨強度式の地域</label>
+          <select
+            id="rainfall-region"
+            value={value.rainfallRegion}
+            onChange={(e) => set('rainfallRegion', e.target.value)}
+            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+          >
+            {Object.entries(standard.rainfall.regions).map(([k, r]) => (
+              <option key={k} value={k}>{r.name}</option>
+            ))}
+          </select>
+          <p className="text-xs text-gray-500 mt-1">出典: {standard.rainfall.source}</p>
+        </div>
         {!isForest && (<>
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">流域面積 (ha)</label>

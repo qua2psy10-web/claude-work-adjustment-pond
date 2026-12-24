@@ -1,13 +1,8 @@
-import type { PrefectureStandard } from '../standards/index'
+import type { RainfallCoefficients } from '../standards/rainfall'
 
-// 降雨強度計算 r = a / (t + b)^n [mm/hr]
-export function calcRainfallIntensity(
-  durationMin: number,
-  returnPeriod: number,
-  standard: PrefectureStandard,
-): number {
-  const { a, b, n } = standard.rainfallCoefficients[returnPeriod]
-  return a / Math.pow(durationMin + b, n)
+// 降雨強度 r = a / (t^n + b) [mm/hr]
+export function calcRainfallIntensity(durationMin: number, { a, b, n }: RainfallCoefficients): number {
+  return a / (Math.pow(durationMin, n) + b)
 }
 
 // 合理式による流出量 Q = (1/360) × C × r × A [m³/s]
@@ -22,10 +17,9 @@ export function calcPeakFlow(
 interface RequiredStorageParams {
   basinAreaHa: number
   runoffCoefficient: number
-  returnPeriod: number
   allowableDischargeM3s: number
   concentrationTimeMin: number
-  standard: PrefectureStandard
+  rainfall: RainfallCoefficients
 }
 
 interface RequiredStorageResult {
@@ -41,10 +35,9 @@ export function calcRequiredStorage(params: RequiredStorageParams): RequiredStor
   const {
     basinAreaHa,
     runoffCoefficient,
-    returnPeriod,
     allowableDischargeM3s,
     concentrationTimeMin,
-    standard,
+    rainfall,
   } = params
 
   // t = 10分〜360分を1分刻みで探索
@@ -55,11 +48,11 @@ export function calcRequiredStorage(params: RequiredStorageParams): RequiredStor
   let criticalIntensity = 0
 
   // 到達時間でのピーク流量を計算
-  const peakIntensity = calcRainfallIntensity(concentrationTimeMin, returnPeriod, standard)
+  const peakIntensity = calcRainfallIntensity(concentrationTimeMin, rainfall)
   const peakFlow = calcPeakFlow(runoffCoefficient, peakIntensity, basinAreaHa)
 
   for (const t of durations) {
-    const r = calcRainfallIntensity(t, returnPeriod, standard)
+    const r = calcRainfallIntensity(t, rainfall)
     const q = calcPeakFlow(runoffCoefficient, r, basinAreaHa)
     const excess = q - allowableDischargeM3s
     if (excess <= 0) continue

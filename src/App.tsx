@@ -20,12 +20,13 @@ const defaultState: AppState = {
     basis: 'general',
     projectName: '',
     prefecture: 'ibaraki',
+    rainfallRegion: 'mito',
     basinAreaHa: 0,
     landUse: 'residential_low',
     returnPeriodYears: 10,
     allowableDischargeM3s: 0,
   },
-  forestInput: defaultForestInput('ibaraki'),
+  forestInput: defaultForestInput(),
   hydrologyInput: { concentrationTimeMin: 30 },
   structureInput: {
     shape: 'trapezoidal',
@@ -49,13 +50,14 @@ export default function App() {
   const [state, setState] = useState<AppState>(defaultState)
 
   const standard = prefectureStandards[state.basic.prefecture]
+  const rainfall = standard.rainfall.regions[state.basic.rainfallRegion]?.coefficients
 
   const isForest = state.basic.basis === 'forest'
   const { forest, forestErrors } = useMemo<{ forest: ForestDesign | null; forestErrors: string[] }>(() => {
     if (state.basic.basis !== 'forest') return { forest: null, forestErrors: [] }
-    const { result, errors } = calcForest(state.forestInput, state.basic.prefecture, state.basic.returnPeriodYears)
+    const { result, errors } = calcForest(state.forestInput, rainfall, state.basic.returnPeriodYears)
     return { forest: result && { input: state.forestInput, result }, forestErrors: errors }
-  }, [state.basic, state.forestInput])
+  }, [state.basic, state.forestInput, rainfall])
 
   // 林地開発基準では流域面積・許容放流量・到達時間を基準から算定した値に置き換える
   const design = useMemo<AppState>(() => {
@@ -77,7 +79,10 @@ export default function App() {
       next.basic = { ...basic, returnPeriodYears: 30 }
     }
     if (basic.prefecture !== s.basic.prefecture) {
-      next.forestInput = { ...s.forestInput, region: defaultForestInput(basic.prefecture).region }
+      next.basic = {
+        ...next.basic,
+        rainfallRegion: Object.keys(prefectureStandards[basic.prefecture].rainfall.regions)[0],
+      }
     }
     return next
   })
@@ -91,15 +96,15 @@ export default function App() {
         criticalDurationMin: forest.result.criticalDurationMin,
       }
     }
-    if (!standard || state.basic.basinAreaHa <= 0) return null
+    const coeff = rainfall?.[state.basic.returnPeriodYears]
+    if (!coeff || state.basic.basinAreaHa <= 0) return null
     const runoffCoeff = standard.runoffCoefficients[state.basic.landUse]
     const res = calcRequiredStorage({
       basinAreaHa: state.basic.basinAreaHa,
       runoffCoefficient: runoffCoeff,
-      returnPeriod: state.basic.returnPeriodYears,
       allowableDischargeM3s: state.basic.allowableDischargeM3s,
       concentrationTimeMin: state.hydrologyInput.concentrationTimeMin,
-      standard,
+      rainfall: coeff,
     })
     return {
       rainfallIntensityMmhr: res.rainfallIntensityMmhr,
@@ -107,7 +112,7 @@ export default function App() {
       requiredStorageM3: res.requiredStorageM3,
       criticalDurationMin: res.criticalDurationMin,
     }
-  }, [state.basic, state.hydrologyInput, standard, isForest, forest])
+  }, [state.basic, state.hydrologyInput, standard, rainfall, isForest, forest])
 
   const structureResult = useMemo<StructureCalcResult | null>(() => {
     if (!hydrologyResult) return null

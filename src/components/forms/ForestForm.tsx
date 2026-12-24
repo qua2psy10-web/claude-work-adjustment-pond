@@ -50,15 +50,10 @@ export function ForestForm({ value, prefecture, result, errors, onChange }: Prop
     <div className="space-y-6 border-t border-gray-200 pt-6">
       <div>
         <h3 className="text-sm font-semibold text-gray-700">林地開発許可基準の条件</h3>
-        <p className="text-xs text-gray-500 mt-1">準拠: {standard.title}／降雨強度式: {standard.rainfallSource}</p>
+        <p className="text-xs text-gray-500 mt-1">準拠: {standard.title}</p>
       </div>
 
       <div className="grid grid-cols-2 gap-4">
-        <Field label="降雨強度式の地域">
-          <select value={value.region} onChange={(e) => set('region', e.target.value)} className={inputCls}>
-            {Object.entries(standard.regions).map(([k, r]) => <option key={k} value={k}>{r.name}</option>)}
-          </select>
-        </Field>
         <Field label="浸透能の区分" note="変更すると流出係数を既定値に戻します">
           <select value={value.permeability} className={inputCls}
             onChange={(e) => {

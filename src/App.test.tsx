@@ -48,3 +48,12 @@ it('小数を1文字ずつ入力しても値が崩れない（0.05 が 5 にな�
   fireEvent.click(screen.getByText(/④ 放流設備/))
   expect(screen.getByText('0.05 m³/s')).toBeTruthy()
 })
+
+it('従来モードも選択した地域の公表式で計算する', () => {
+  render(<App />)
+  change(screen.getAllByRole('spinbutton')[0], '2') // 流域面積
+  change(screen.getByLabelText('降雨強度式の地域'), 'tateno')
+  fireEvent.click(screen.getByText(/② 水文計算/))
+  // 館野 1/10・30分 77.25 mm/hr: 0.65 × 77.25 × 2 / 360 = 0.279
+  expect(screen.getByText('0.279')).toBeTruthy()
+})

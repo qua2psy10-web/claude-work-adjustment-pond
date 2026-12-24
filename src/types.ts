@@ -29,6 +29,7 @@ export interface BasicConditions {
   basis: DesignBasis
   projectName: string
   prefecture: string          // 'ibaraki'
+  rainfallRegion: string      // 降雨強度式の地域
   basinAreaHa: number         // 流域面積 (ha)
   landUse: LandUseType
   returnPeriodYears: number   // 確率年 (5/10/30/50/100)

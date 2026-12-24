@@ -1,19 +1,19 @@
 import { describe, it, expect } from 'vitest'
 import { calcRainfallIntensity, calcPeakFlow, calcRequiredStorage } from '../hydrology'
-import { ibarakiStandard } from '../../standards/ibaraki'
+import { IBARAKI_RAINFALL } from '../../standards/rainfall'
+
+const MITO = IBARAKI_RAINFALL.regions.mito.coefficients
 
 describe('calcRainfallIntensity', () => {
   it('10年確率・60分の降雨強度を計算する', () => {
-    // r = 3300 / (60 + 15)^0.72
-    // (75)^0.72 ≈ 22.39
-    // r ≈ 147.4 mm/hr
-    const result = calcRainfallIntensity(60, 10, ibarakiStandard)
-    expect(result).toBeCloseTo(147.4, 0)
+    // 水戸 1/10: r = 1765 / (60^(3/4) + 8.22)、公表表の値 59.27 mm/hr
+    const result = calcRainfallIntensity(60, MITO[10])
+    expect(result).toBeCloseTo(59.27, 1)
   })
 
   it('降雨継続時間が短いほど強度が大きくなる', () => {
-    const r30 = calcRainfallIntensity(30, 10, ibarakiStandard)
-    const r60 = calcRainfallIntensity(60, 10, ibarakiStandard)
+    const r30 = calcRainfallIntensity(30, MITO[10])
+    const r60 = calcRainfallIntensity(60, MITO[10])
     expect(r30).toBeGreaterThan(r60)
   })
 })
@@ -33,10 +33,9 @@ describe('calcRequiredStorage', () => {
     const result = calcRequiredStorage({
       basinAreaHa: 2.0,
       runoffCoefficient: 0.7,
-      returnPeriod: 10,
       allowableDischargeM3s: 0.1,
       concentrationTimeMin: 30,
-      standard: ibarakiStandard,
+      rainfall: MITO[10],
     })
     expect(result.requiredStorageM3).toBeGreaterThan(0)
     expect(result.criticalDurationMin).toBeGreaterThan(0)
@@ -47,10 +46,9 @@ describe('calcRequiredStorage', () => {
     const result = calcRequiredStorage({
       basinAreaHa: 0.1,
       runoffCoefficient: 0.3,
-      returnPeriod: 5,
       allowableDischargeM3s: 10.0, // 十分大きな許容放流量
       concentrationTimeMin: 30,
-      standard: ibarakiStandard,
+      rainfall: MITO[5],
     })
     expect(result.requiredStorageM3).toBe(0)
   })
