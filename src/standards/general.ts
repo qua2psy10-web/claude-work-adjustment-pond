@@ -5,8 +5,8 @@
 //     つくば市「開発許可の技術基準」(3)調整池・計算例、取手市・神栖市「開発行為の技術基準」(3)調整池
 //   のり面勾配は「宅地造成及び特定盛土等規制法に関する技術的基準」表4.1・表4.2（調整池専用の規定ではない）
 //   ※「茨城県の大規模宅地開発に伴う調整池技術基準及び解説」の原本は未入手。余裕高・堤体勾配は未確認
-// - 千葉県: 「宅地開発等に伴う雨水排水・貯留浸透計画策定の手引」（平成18年9月）第5条・第7条・第8条、
-//   「同 手引の解説」6-4 調整池の構造
+// - 千葉県: 「宅地開発等に伴う雨水排水・貯留浸透計画策定の手引」（平成18年9月）第5条～第8条、
+//   「同 手引の解説」5-2 流出ハイドログラフ、5-5 貯留追跡計算、6-4 調整池の構造
 
 import type { DamType } from './forest'
 
@@ -37,6 +37,7 @@ export interface GeneralStandard {
   autoSediment: (developedHa: number) => string
   spillwayReturnPeriod: (developedHa: number) => number
   freeboardConfirmed: boolean
+  exactMethod: boolean                // 厳密計算法（貯留追跡計算）を標準とする
   slope: Record<DamType, SlopeRule | null>
   slopeNote: Record<DamType, string>
   notes: string[]
@@ -67,6 +68,7 @@ export const GENERAL_STANDARDS: Record<string, GeneralStandard> = {
     autoSediment: (ha) => (ha >= 5 ? 'large' : 'small'),
     spillwayReturnPeriod: (ha) => (ha >= 5 ? 200 : 30),
     freeboardConfirmed: false,
+    exactMethod: false,
     slope: {
       excavated: null,
       concrete: null,
@@ -100,6 +102,7 @@ export const GENERAL_STANDARDS: Record<string, GeneralStandard> = {
     autoSediment: () => 'construction',
     spillwayReturnPeriod: () => 200,
     freeboardConfirmed: true,
+    exactMethod: true,
     slope: {
       excavated: null,
       concrete: null,
@@ -111,7 +114,7 @@ export const GENERAL_STANDARDS: Record<string, GeneralStandard> = {
       fill: '下流側のり面は 1:2.5 以上の緩勾配とする（別途確認）',
     },
     notes: [
-      '手引の標準は厳密計算法（後方集中型・24時間）です。本計算は簡便式のため、適用の可否を河川管理者と事前に協議してください。',
+      '浸透施設・オンサイト貯留施設による流出抑制効果は見込んでいません。',
     ],
   },
 }

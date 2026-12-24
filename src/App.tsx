@@ -6,13 +6,14 @@ import { GeneralForm } from './components/forms/GeneralForm'
 import { HydrologyForm } from './components/forms/HydrologyForm'
 import { StructureForm } from './components/forms/StructureForm'
 import { DischargeForm } from './components/forms/DischargeForm'
+import { ExactDischargeForm } from './components/forms/ExactDischargeForm'
 import { ReportPreview } from './components/report/ReportPreview'
 import { prefectureStandards } from './standards/ibaraki'
 import { GENERAL_STANDARDS } from './standards/general'
 import { calcGeneral, checkGeneral, defaultGeneralInput, type GeneralDesign } from './calc/general'
 import { calcForest, defaultForestInput, type ForestDesign } from './calc/forest'
 import { calcStructureResult } from './calc/structure'
-import { calcDischargeResult } from './calc/discharge'
+import { calcDischargeResult, exactDischargeResult } from './calc/discharge'
 import type { AppState, BasicConditions, HydrologyResult } from './types'
 import type { StructureCalcResult } from './calc/structure'
 import type { DischargeCalcResult } from './calc/discharge'
@@ -70,6 +71,7 @@ export default function App() {
       returnPeriod: state.basic.returnPeriodYears,
       allowableDischargeM3s: state.basic.allowableDischargeM3s,
       concentrationTimeMin: state.hydrologyInput.concentrationTimeMin,
+      structure: state.structureInput,
     })
     return {
       general: result && {
@@ -142,12 +144,14 @@ export default function App() {
 
   const dischargeResult = useMemo<DischargeCalcResult | null>(() => {
     if (!structureResult) return null
+    const exact = general?.result.exact
+    if (exact) return exactDischargeResult(exact.routing.maxOutflowM3s, design.basic.allowableDischargeM3s)
     return calcDischargeResult({
       ...state.dischargeInput,
       waterDepthM: structureResult.waterDepthM,
       allowableDischargeM3s: design.basic.allowableDischargeM3s,
     })
-  }, [state.dischargeInput, structureResult, design.basic.allowableDischargeM3s])
+  }, [state.dischargeInput, structureResult, general, design.basic.allowableDischargeM3s])
 
   const structureOk = general
     ? general.checks.freeboard.status !== 'ng' && general.checks.slope.status !== 'ng'
@@ -213,7 +217,17 @@ export default function App() {
                 onChange={(structureInput: any) => setState((s) => ({ ...s, structureInput }))}
               />
             )}
-            {activeTab === 4 && (
+            {activeTab === 4 && general?.result.exact && (
+              <ExactDischargeForm
+                value={state.generalInput}
+                exact={general.result.exact}
+                result={dischargeResult}
+                waterDepthM={state.structureInput.waterDepthM}
+                allowableDischargeM3s={design.basic.allowableDischargeM3s}
+                onChange={(generalInput) => setState((s) => ({ ...s, generalInput }))}
+              />
+            )}
+            {activeTab === 4 && !general?.result.exact && (
               <DischargeForm
                 value={state.dischargeInput}
                 result={dischargeResult}

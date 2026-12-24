@@ -24,6 +24,7 @@ export function HydrologyForm({ value, basic, result, forest, general, onChange 
   const isForest = basic.basis === 'forest'
   const runoffCoeff = (forest?.result.designRunoff ?? general?.result.runoff)?.toFixed(3) ?? '－'
   const design = forest?.result ?? general?.result
+  const exact = general?.result.exact
 
   return (
     <div className="space-y-6">
@@ -58,8 +59,9 @@ export function HydrologyForm({ value, basic, result, forest, general, onChange 
           <h3 className="text-sm font-medium text-gray-600">計算結果</h3>
           {result ? (
             <div className="bg-blue-50 rounded p-4">
-              <ResultRow label="降雨強度 r" value={result.rainfallIntensityMmhr.toFixed(1)} unit="mm/hr" />
+              <ResultRow label={exact ? '最大降雨強度 r' : '降雨強度 r'} value={result.rainfallIntensityMmhr.toFixed(1)} unit="mm/hr" />
               <ResultRow label="計画流出量 Q" value={result.peakFlowM3s.toFixed(3)} unit="m³/s" />
+              {exact && <ResultRow label="最大放流量" value={exact.routing.maxOutflowM3s.toFixed(3)} unit="m³/s" />}
               {forest && <ResultRow label="開発前ピーク流量 Q0" value={forest.result.peakBeforeM3s.toFixed(3)} unit="m³/s" />}
               {design && (
                 <>
@@ -68,7 +70,7 @@ export function HydrologyForm({ value, basic, result, forest, general, onChange 
                 </>
               )}
               <ResultRow label="必要貯留量 V" value={result.requiredStorageM3.toLocaleString()} unit="m³" />
-              <ResultRow label="臨界継続時間" value={String(result.criticalDurationMin)} unit="分" />
+              <ResultRow label={exact ? '最高水位となる時刻' : '臨界継続時間'} value={String(result.criticalDurationMin)} unit="分" />
             </div>
           ) : (
             <div className="text-sm text-gray-400 bg-gray-50 rounded p-4">

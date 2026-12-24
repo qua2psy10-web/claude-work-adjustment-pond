@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { NumberInput } from '../NumberInput'
 import { DAM_TYPE_LABELS, type DamType } from '../../standards/forest'
 import { GENERAL_STANDARDS } from '../../standards/general'
-import type { GeneralInput, GeneralResult } from '../../calc/general'
+import type { GeneralInput, GeneralResult, StorageMethod } from '../../calc/general'
 
 interface Props {
   value: GeneralInput
@@ -53,6 +53,16 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
         )}
       </div>
 
+      {standard.exactMethod && (
+        <Field label="洪水調節容量の計算方法"
+          note={value.storageMethod === 'exact' ? '③構造設計の池の寸法と④放流設備のオリフィスを使って、24時間降雨の貯留を追跡します' : undefined}>
+          <select value={value.storageMethod} onChange={(e) => set('storageMethod', e.target.value as StorageMethod)} className={inputCls}>
+            <option value="exact">厳密計算法（県の標準）</option>
+            <option value="simplified">簡便式</option>
+          </select>
+        </Field>
+      )}
+
       <div className="grid grid-cols-3 gap-4">
         <Field label="堆砂量の区分">
           <select value={value.sedimentOption} onChange={(e) => set('sedimentOption', e.target.value)} className={inputCls}>
@@ -90,6 +100,13 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
         <div className="text-sm bg-blue-50 rounded p-4 space-y-1">
           <div>流域面積: <strong>{result.basinAreaHa.toFixed(3)} ha</strong>　合成流出係数: <strong>{result.runoff.toFixed(3)}</strong></div>
           <div>洪水調節容量: <strong>{result.floodStorageM3.toLocaleString()} m³</strong> ＋ 堆砂量: <strong>{result.sedimentM3.toLocaleString()} m³</strong> ＝ 必要貯留量: <strong>{result.requiredStorageM3.toLocaleString()} m³</strong></div>
+          {result.exact?.orifice && (
+            <div>
+              オリフィス: <strong>{result.exact.orifice.widthM.toFixed(3)} × {result.exact.orifice.heightM.toFixed(3)} m</strong>
+              {result.exact.orifice.count > 1 && ` × ${result.exact.orifice.count} 個`}{result.exact.autoSized && '（自動設定）'}
+              　最大放流量: <strong>{result.exact.routing.maxOutflowM3s.toFixed(3)} m³/s</strong>
+            </div>
+          )}
           {result.spillway && <div>余水吐の設計流量: <strong>{result.spillway.dischargeM3s.toFixed(3)} m³/s</strong>（1/{result.spillway.returnPeriod} 年確率 × {result.spillway.factor}、越流水深 {result.spillway.headM.toFixed(2)} m）</div>}
         </div>
       )}

@@ -5,8 +5,12 @@ import {
   type GeneralStandard, type SedimentOption,
 } from '../standards/general'
 import type { StructureInput } from '../types'
-import { calcRequiredStorage, MAX_DURATION_MIN, UNCONVERGED_WARNING } from './hydrology'
+import { calcRainfallIntensity, calcRequiredStorage, MAX_DURATION_MIN, UNCONVERGED_WARNING } from './hydrology'
 import { calcSpillway, type SpillwayResult } from './spillway'
+import { calcPoolVolume } from './structure'
+import {
+  passThrough, rearConcentratedRain, routeStorage, sizeSquareOrifice, type RectOrifice, type RoutingResult,
+} from './routing'
 
 export interface GeneralInput {
   areas: Record<string, number>   // 区分 key → 面積 (ha)
@@ -16,6 +20,24 @@ export interface GeneralInput {
   sedimentAreaHa: number          // 0 = 県の既定の範囲
   pondType: DamType
   spillwayWidthM: number
+  storageMethod: StorageMethod    // 厳密計算法を標準とする県でのみ有効
+  orificeWidthM: number           // 幅・高さのどちらかが 0 なら、許容放流量から正方形で自動設定
+  orificeHeightM: number
+  orificeCount: number
+  orificeCoeff: number
+}
+
+export type StorageMethod = 'exact' | 'simplified'
+
+// 厳密計算法の計算結果
+export interface ExactResult {
+  concentrationTimeMin: number
+  rain: number[]
+  orifice: RectOrifice | null     // null = 洪水調節が不要
+  autoSized: boolean
+  routing: RoutingResult
+  sedimentDepthM: number          // 池底から堆砂面（オリフィス敷高）まで
+  highWaterDepthM: number         // 池底から最高水位まで
 }
 
 export interface GeneralResult {
@@ -33,6 +55,7 @@ export interface GeneralResult {
   requiredStorageM3: number       // 洪水調節容量 + 堆砂量
   spillway: SpillwayResult | null
   requiredFreeboardM: number
+  exact: ExactResult | null
   warnings: string[]
 }
 
@@ -43,15 +66,59 @@ export interface GeneralDesign { input: GeneralInput; result: GeneralResult; che
 
 export const CHECK_LABELS: Record<CheckStatus, string> = { ok: 'OK', ng: 'NG', unconfirmed: '未確認' }
 
+export const ORIFICE_COEFF_DEFAULT = 0.6
+
 export const defaultGeneralInput = (): GeneralInput => ({
   areas: {}, capRunoff: false, sedimentOption: '', sedimentYears: 0, sedimentAreaHa: 0,
   pondType: 'excavated', spillwayWidthM: 3,
+  storageMethod: 'exact', orificeWidthM: 0, orificeHeightM: 0, orificeCount: 1, orificeCoeff: ORIFICE_COEFF_DEFAULT,
 })
+
+function calcExact(p: {
+  input: GeneralInput; structure: StructureInput; coeff: RainfallCoefficients
+  runoff: number; areaHa: number; tc: number; allowableM3s: number; peakFlowM3s: number; sedimentM3: number
+}): ExactResult {
+  const { input, structure, tc, runoff, areaHa } = p
+  const rain = rearConcentratedRain(p.coeff, tc)
+  const base = { concentrationTimeMin: tc, rain }
+  const poolVolume = (waterDepthM: number) => calcPoolVolume({ ...structure, waterDepthM })
+
+  // 堆砂量が占める深さ。その上面をオリフィスの敷高とする
+  let lo = 0, hi = 1
+  while (poolVolume(hi) < p.sedimentM3) hi *= 2
+  for (let i = 0; i < 50; i++) {
+    const m = (lo + hi) / 2
+    if (poolVolume(m) < p.sedimentM3) lo = m; else hi = m
+  }
+  const sedimentDepthM = hi
+
+  if (p.peakFlowM3s <= p.allowableM3s) {
+    return {
+      ...base, orifice: null, autoSized: false, sedimentDepthM, highWaterDepthM: sedimentDepthM,
+      routing: passThrough(rain, tc, runoff, areaHa),
+    }
+  }
+
+  const deadM3 = poolVolume(sedimentDepthM)
+  const volumeAt = (h: number) => poolVolume(sedimentDepthM + h) - deadM3
+  const route = (orifice: RectOrifice, endMin?: number) =>
+    routeStorage({ rain, tc, runoff, areaHa, volumeAt, orifice, endMin })
+  const count = Math.max(1, Math.round(input.orificeCount))
+  const coeff = input.orificeCoeff || ORIFICE_COEFF_DEFAULT
+  const autoSized = !(input.orificeWidthM > 0 && input.orificeHeightM > 0)
+  const orifice = autoSized
+    // 貯留量は流入が終わると減るだけなので、寸法を探す間は流入の終わりまで計算すればよい
+    ? sizeSquareOrifice((o) => route(o, (rain.length + 1) * tc), p.allowableM3s, count, coeff)
+    : { widthM: input.orificeWidthM, heightM: input.orificeHeightM, count, coeff }
+  const routing = route(orifice)
+  return { ...base, orifice, autoSized, routing, sedimentDepthM, highWaterDepthM: sedimentDepthM + routing.maxDepthM }
+}
 
 export function calcGeneral(p: {
   input: GeneralInput; standard: GeneralStandard
   rainfall: Record<number, RainfallCoefficients> | undefined
   returnPeriod: number; allowableDischargeM3s: number; concentrationTimeMin: number
+  structure: StructureInput
 }): { result: GeneralResult | null; errors: string[] } {
   const { input, standard } = p
   const coeff = p.rainfall?.[p.returnPeriod]
@@ -64,11 +131,19 @@ export function calcGeneral(p: {
     return { result: null, errors: ['余水吐の越流幅を入力してください。'] }
   }
 
+  const useExact = standard.exactMethod && input.storageMethod === 'exact'
+  if (useExact && p.allowableDischargeM3s <= 0) {
+    return { result: null, errors: ['厳密計算法では許容放流量が必要です。許容放流量を入力してください。'] }
+  }
+  if (useExact && (p.structure.bottomWidthM <= 0 || p.structure.poolLengthM <= 0)) {
+    return { result: null, errors: ['厳密計算法では池の寸法が必要です。③構造設計で池底幅と池長を入力してください。'] }
+  }
+
   // 面積による加重平均
   const runoffRaw = standard.surfaces.reduce((s, c, i) => s + c.runoff * areas[i], 0) / area
   const runoff = input.capRunoff && standard.runoffCap !== null ? Math.min(runoffRaw, standard.runoffCap) : runoffRaw
 
-  const flood = calcRequiredStorage({
+  const simplified = calcRequiredStorage({
     basinAreaHa: area, runoffCoefficient: runoff, allowableDischargeM3s: p.allowableDischargeM3s,
     concentrationTimeMin: p.concentrationTimeMin, rainfall: coeff,
   })
@@ -78,6 +153,17 @@ export function calcGeneral(p: {
   const years = sediment.perYear ? input.sedimentYears || sediment.standardYears : 1
   const sedimentArea = input.sedimentAreaHa || (standard.sedimentArea === 'first' ? areas[0] : area)
   const sedimentM3 = Math.ceil(sedimentArea * sediment.rate * years - 1e-6)
+
+  const exact = useExact ? calcExact({
+    input, structure: p.structure, coeff, runoff, areaHa: area, tc: p.concentrationTimeMin,
+    allowableM3s: p.allowableDischargeM3s, peakFlowM3s: simplified.peakFlowM3s, sedimentM3,
+  }) : null
+  const flood = exact ? {
+    ...simplified,
+    requiredStorageM3: Math.max(0, Math.ceil(exact.routing.maxVolumeM3 - 1e-6)),
+    criticalDurationMin: Math.round(exact.routing.maxTimeMin),
+    rainfallIntensityMmhr: calcRainfallIntensity(p.concentrationTimeMin, coeff),
+  } : simplified
 
   const spillway = input.pondType === 'excavated' ? null : calcSpillway({
     rainfall: p.rainfall, returnPeriod: standard.spillwayReturnPeriod(areas[0]),
@@ -94,9 +180,21 @@ export function calcGeneral(p: {
   }
   if (sedimentArea > area + 0.0005) warnings.push('堆砂量の対象面積が流域面積を超えています。')
   if (flood.requiredStorageM3 > 0) {
-    if (flood.criticalDurationMin >= MAX_DURATION_MIN) warnings.push(UNCONVERGED_WARNING)
+    if (!exact && flood.criticalDurationMin >= MAX_DURATION_MIN) warnings.push(UNCONVERGED_WARNING)
     if (p.allowableDischargeM3s / area < 0.02) {
       warnings.push('許容放流比流量が 0.02 m³/s/ha 未満です。排水に長時間を要するため、容量の割増しを管理者と協議してください。')
+    }
+  }
+  if (standard.exactMethod && !exact) {
+    warnings.push('手引の標準は厳密計算法（後方集中型・24時間）です。簡便式の適用の可否を河川管理者と事前に協議してください。')
+  }
+  if (exact) {
+    if (p.concentrationTimeMin < 10) warnings.push('洪水到達時間が 10 分未満です。手引の解説では 10 分を最小値としています。')
+    if (exact.highWaterDepthM > p.structure.waterDepthM + 0.005) {
+      warnings.push(`最高水位（池底から ${exact.highWaterDepthM.toFixed(2)} m）が設計水深 ${p.structure.waterDepthM.toFixed(2)} m を超えています。③構造設計で池の寸法を見直してください。必要貯留量は池の寸法に応じて再計算されます。`)
+    }
+    if (exact.orifice && exact.routing.maxOutflowM3s > p.allowableDischargeM3s + 1e-9) {
+      warnings.push('最大放流量が許容放流量を超えています。④放流設備でオリフィスの寸法を見直してください。')
     }
   }
   if (spillway && standard.sedimentArea === 'first' && spillway.returnPeriod === 200) {
@@ -112,6 +210,7 @@ export function calcGeneral(p: {
       sediment, sedimentYears: years, sedimentAreaHa: sedimentArea, sedimentM3,
       requiredStorageM3: flood.requiredStorageM3 + sedimentM3,
       spillway,
+      exact,
       requiredFreeboardM: spillway ? spillway.headM + FREEBOARD_DAM_M : FREEBOARD_EXCAVATED_M,
       warnings,
     },

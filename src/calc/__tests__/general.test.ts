@@ -3,13 +3,22 @@ import { calcGeneral, checkGeneral, defaultGeneralInput, type GeneralInput } fro
 import { GENERAL_STANDARDS } from '../../standards/general'
 import { prefectureStandards } from '../../standards/ibaraki'
 import type { StructureInput } from '../../types'
+import { calcPoolVolume } from '../structure'
 
-const run = (pref: string, region: string, input: Partial<GeneralInput>, o: { y?: number; qa?: number; tc?: number } = {}) =>
+const pond: StructureInput = {
+  shape: 'trapezoidal', bottomWidthM: 20, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5, lining: 'concrete', freeboardM: 0.3,
+}
+
+const run = (
+  pref: string, region: string, input: Partial<GeneralInput>,
+  o: { y?: number; qa?: number; tc?: number; structure?: StructureInput } = {},
+) =>
   calcGeneral({
     input: { ...defaultGeneralInput(), ...input }, standard: GENERAL_STANDARDS[pref],
     rainfall: prefectureStandards[pref].rainfall.regions[region].coefficients,
     returnPeriod: o.y ?? GENERAL_STANDARDS[pref].standardReturnPeriod,
     allowableDischargeM3s: o.qa ?? 0.2, concentrationTimeMin: o.tc ?? 10,
+    structure: o.structure ?? pond,
   })
 
 describe('calcGeneral 茨城県', () => {
@@ -53,6 +62,54 @@ describe('calcGeneral 千葉県', () => {
     expect(run('chiba', 'chiba', { areas: { impervious: 1, pervious: 1 } }).result!.runoff).toBeCloseTo(0.8, 10)
     expect(run('chiba', 'chiba', { areas: { impervious: 2 } }).result!.runoff).toBe(1)
     expect(run('chiba', 'chiba', { areas: { impervious: 2 }, capRunoff: true }).result!.runoff).toBe(0.9)
+  })
+})
+
+describe('calcGeneral 千葉県の厳密計算法', () => {
+  const areas = { impervious: 1, pervious: 1 }
+
+  it('既定で厳密計算法を使い、早見表（1/50・f=0.8・0.025 m³/s/ha → 1,147 m³/ha）に近い値になる', () => {
+    const r = run('chiba', 'chiba', { areas }, { qa: 0.05 }).result!
+    expect(Math.abs(r.floodStorageM3 / (2 * 1147) - 1)).toBeLessThan(0.05)
+    expect(r.exact!.autoSized).toBe(true)
+    expect(r.exact!.routing.maxOutflowM3s).toBeLessThanOrEqual(0.05)
+    expect(r.exact!.routing.maxOutflowM3s).toBeGreaterThan(0.048)
+    expect(r.requiredStorageM3).toBe(r.floodStorageM3 + 300)
+  })
+
+  it('オリフィスを大きくすると放流量超過を警告し、小さくすると必要貯留量が増える', () => {
+    const auto = run('chiba', 'chiba', { areas }, { qa: 0.05 }).result!
+    const d = auto.exact!.orifice!.widthM
+    const big = run('chiba', 'chiba', { areas, orificeWidthM: d + 0.03, orificeHeightM: d + 0.03 }, { qa: 0.05 }).result!
+    const small = run('chiba', 'chiba', { areas, orificeWidthM: d - 0.03, orificeHeightM: d - 0.03 }, { qa: 0.05 }).result!
+    expect(big.warnings.join()).toContain('最大放流量が許容放流量を超えています')
+    expect(small.floodStorageM3).toBeGreaterThan(auto.floodStorageM3)
+    expect(auto.warnings.join()).not.toContain('最大放流量が許容放流量を超えています')
+  })
+
+  it('最高水位の判定が容量の判定と一致する', () => {
+    for (const waterDepthM of [1, 1.5, 2, 3]) {
+      const structure = { ...pond, waterDepthM }
+      const r = run('chiba', 'chiba', { areas }, { qa: 0.05, structure }).result!
+      const enough = calcPoolVolume(structure) >= r.requiredStorageM3
+      expect(r.exact!.highWaterDepthM <= waterDepthM).toBe(enough)
+      expect(r.warnings.join().includes('設計水深')).toBe(!enough)
+    }
+  })
+
+  it('流入量が許容放流量以下なら調節不要とし、許容放流量や池の寸法がなければエラーを返す', () => {
+    const r = run('chiba', 'chiba', { areas }, { qa: 5 }).result!
+    expect(r.floodStorageM3).toBe(0)
+    expect(r.exact!.orifice).toBeNull()
+    expect(run('chiba', 'chiba', { areas }, { qa: 0 }).errors.join()).toContain('許容放流量')
+    expect(run('chiba', 'chiba', { areas }, { structure: { ...pond, bottomWidthM: 0 } }).errors.join()).toContain('池の寸法')
+  })
+
+  it('簡便式も選べる（標準でないことを警告する）。茨城県は従来どおり簡便式', () => {
+    const r = run('chiba', 'chiba', { areas, storageMethod: 'simplified' }).result!
+    expect(r.exact).toBeNull()
+    expect(r.warnings.join()).toContain('厳密計算法')
+    expect(run('ibaraki', 'mito', { areas: { developed: 2 } }).result!.exact).toBeNull()
   })
 })
 

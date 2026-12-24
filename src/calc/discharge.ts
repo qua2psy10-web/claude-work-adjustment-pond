@@ -44,6 +44,15 @@ export interface DischargeCalcResult {
   isDischargeOk: boolean
 }
 
+// 厳密計算法では、貯留追跡計算による最大放流量で判定する
+export function exactDischargeResult(maxOutflowM3s: number, allowableDischargeM3s: number): DischargeCalcResult {
+  const q = Math.round(maxOutflowM3s * 1000) / 1000
+  return {
+    orificeDischargeM3s: q, weirDischargeM3s: 0, totalDischargeM3s: q,
+    isDischargeOk: maxOutflowM3s <= allowableDischargeM3s + 1e-9,
+  }
+}
+
 export function calcDischargeResult(params: DischargeCalcInput): DischargeCalcResult {
   const { type, orificeDiameterM, orificeCount, weirLengthM, waterDepthM, allowableDischargeM3s } = params
 

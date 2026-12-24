@@ -13,6 +13,7 @@ import type { ForestDesign } from '../calc/forest'
 import { XYChart, PondSection } from './charts'
 import { ForestBasinPage, ForestSpillwaySection } from './ForestSections'
 import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
+import { ExactCharts, ExactDischargeSection, ExactStorageBody, ExactTablePages, orificeLabel } from './ExactSections'
 
 // Noto Sans JP（publicディレクトリにバンドル）で日本語フォントを登録
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
@@ -152,6 +153,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const fr = forest?.result
   const gr = general?.result
   const design = fr ?? gr
+  const exact = gr?.exact ?? null
   const generalStandard = GENERAL_STANDARDS[basic.prefecture]
   const forestStandard = FOREST_STANDARDS[basic.prefecture]
   const region = standard?.rainfall.regions[basic.rainfallRegion]
@@ -196,11 +198,12 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
 
   const shapeLabel = structureInput.shape === 'rectangular' ? '矩形' : '台形'
   const dischargeTypeLabel =
-    dischargeInput.type === 'orifice' ? 'オリフィス'
+    exact ? (exact.orifice ? 'オリフィス（矩形）' : '－')
+    : dischargeInput.type === 'orifice' ? 'オリフィス'
     : dischargeInput.type === 'weir' ? '越流堰'
     : 'オリフィス＋越流堰'
-  const hasOrifice = dischargeInput.type === 'orifice' || dischargeInput.type === 'both'
-  const hasWeir = dischargeInput.type === 'weir' || dischargeInput.type === 'both'
+  const hasOrifice = !exact && (dischargeInput.type === 'orifice' || dischargeInput.type === 'both')
+  const hasWeir = !exact && (dischargeInput.type === 'weir' || dischargeInput.type === 'both')
   // 両方の放流設備を計算すると 4.1 が長くなるため、4.2 を次のページに分ける
   const split = design && hasOrifice && hasWeir ? 1 : 0
   const structureSection = forest
@@ -238,6 +241,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <View style={styles.tocRow}><Text style={styles.tocSection}>4.1 放流量計算</Text><Text style={styles.tocPage}>{5 + extra}</Text></View>
         {design && <View style={styles.tocRow}><Text style={styles.tocSection}>{fr ? '4.2 余水吐及び天端高' : '4.2 余水吐、余裕高及び法面勾配'}</Text><Text style={styles.tocPage}>{5 + extra + split}</Text></View>}
         <View style={styles.tocRow}><Text style={styles.tocChapter}>5章 総括表</Text><Text style={styles.tocPage}>{6 + extra + split}</Text></View>
+        {exact && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表 貯留追跡計算結果</Text><Text style={styles.tocPage}>{7 + extra + split}</Text></View>}
       </Page>
 
       {/* ============ 1章 設計条件 ============ */}
@@ -257,6 +261,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           <KVRow label="都道府県" value={prefectureName} />
           <KVRow label="流域面積 A (ha)" value={f3(basic.basinAreaHa)} />
           {general && <KVRow label="調整池の形式" value={DAM_TYPE_LABELS[general.input.pondType]} />}
+          {general && generalStandard.exactMethod && <KVRow label="洪水調節容量の計算方法" value={exact ? '厳密計算法（後方集中型降雨・貯留追跡計算）' : '簡便式'} />}
           <KVRow label="降雨強度式の地域" value={region?.name ?? '－'} />
           <KVRow label="流出係数 f" value={f3(runoffC)} />
           <KVRow label="許容放流量 Qa (m³/s)" value={f3(basic.allowableDischargeM3s)} />
@@ -310,52 +315,59 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           )}
         </View>
 
-        <Text style={styles.clause}>3) 必要調節容量</Text>
-        <View style={styles.calcBlock}>
-          <Text style={styles.calcLine}>V(t) = ( r - rc / 2 ) × 60 × t × f × A / 360　（簡便式）</Text>
-          <Text style={styles.calcLine}>
-            Qa = {f3(basic.allowableDischargeM3s)} (m³/s)　　rc = 360 × Qa / ( f × A ) = {f3(rc)} (mm/hr)
-          </Text>
-        </View>
-        {storageRows.length > 0 && (
-          <View style={[styles.table, { width: 360 }]}>
-            <View style={styles.row}>
-              <Text style={[styles.nHead, styles.hCell]}>継続時間 t{'\n'}(min)</Text>
-              <Text style={[styles.nHead, styles.hCell]}>降雨強度 r{'\n'}(mm/hr)</Text>
-              <Text style={[styles.nHead, styles.hCell]}>流出量 Q{'\n'}(m³/s)</Text>
-              <Text style={[styles.nHeadLast, styles.hCell]}>貯留量 V{'\n'}(m³)</Text>
+        {general && exact ? (
+          <ExactStorageBody general={general} exact={exact}
+            allowableDischargeM3s={basic.allowableDischargeM3s} appendixPage={7 + extra + split} />
+        ) : (
+          <>
+            <Text style={styles.clause}>3) 必要調節容量</Text>
+            <View style={styles.calcBlock}>
+              <Text style={styles.calcLine}>V(t) = ( r - rc / 2 ) × 60 × t × f × A / 360　（簡便式）</Text>
+              <Text style={styles.calcLine}>
+                Qa = {f3(basic.allowableDischargeM3s)} (m³/s)　　rc = 360 × Qa / ( f × A ) = {f3(rc)} (mm/hr)
+              </Text>
             </View>
-            {storageRows.map(({ t, r, q, v }, i) => (
-              <View key={t} style={i === storageRows.length - 1 ? styles.rowLast : styles.row}>
-                <Text style={styles.nCell}>{t}</Text>
-                <Text style={styles.nCell}>{f2(r)}</Text>
-                <Text style={styles.nCell}>{f3(q)}</Text>
-                <Text style={styles.nCellLast}>{fi(v)}</Text>
+            {storageRows.length > 0 && (
+              <View style={[styles.table, { width: 360 }]}>
+                <View style={styles.row}>
+                  <Text style={[styles.nHead, styles.hCell]}>継続時間 t{'\n'}(min)</Text>
+                  <Text style={[styles.nHead, styles.hCell]}>降雨強度 r{'\n'}(mm/hr)</Text>
+                  <Text style={[styles.nHead, styles.hCell]}>流出量 Q{'\n'}(m³/s)</Text>
+                  <Text style={[styles.nHeadLast, styles.hCell]}>貯留量 V{'\n'}(m³)</Text>
+                </View>
+                {storageRows.map(({ t, r, q, v }, i) => (
+                  <View key={t} style={i === storageRows.length - 1 ? styles.rowLast : styles.row}>
+                    <Text style={styles.nCell}>{t}</Text>
+                    <Text style={styles.nCell}>{f2(r)}</Text>
+                    <Text style={styles.nCell}>{f3(q)}</Text>
+                    <Text style={styles.nCellLast}>{fi(v)}</Text>
+                  </View>
+                ))}
               </View>
-            ))}
-          </View>
-        )}
-        {hydrologyResult && (
-          <View style={styles.calcBlock}>
-            <Text style={styles.calcLine}>
-              {noControl
-                ? '計画流出量が許容放流量以下のため、洪水調節は不要である。'
-                : `最大貯留量となる継続時間 t = ${hydrologyResult.criticalDurationMin} (min)`}
-            </Text>
-            <Text style={styles.calcLine}>
-              ∴ 洪水調節容量 Vf = {fi(floodStorageM3)} (m³)
-            </Text>
-            {design && (
-              <>
-                <Text style={styles.calcLine}>
-                  設計堆砂量 Vs = {fr && forest
-                    ? `${f3(fr.sedimentAreaHa)} (ha) × ${forest.input.sedimentRate} (m³/ha/年) × ${forest.input.sedimentYears} (年) = `
-                    : ''}{fi(design.sedimentM3)} (m³){fr ? '' : '　（2.1 による）'}
-                </Text>
-                <Text style={styles.calcLine}>∴ 必要貯留量 V = Vf + Vs = {fi(design.requiredStorageM3)} (m³)</Text>
-              </>
             )}
-          </View>
+            {hydrologyResult && (
+              <View style={styles.calcBlock}>
+                <Text style={styles.calcLine}>
+                  {noControl
+                    ? '計画流出量が許容放流量以下のため、洪水調節は不要である。'
+                    : `最大貯留量となる継続時間 t = ${hydrologyResult.criticalDurationMin} (min)`}
+                </Text>
+                <Text style={styles.calcLine}>
+                  ∴ 洪水調節容量 Vf = {fi(floodStorageM3)} (m³)
+                </Text>
+                {design && (
+                  <>
+                    <Text style={styles.calcLine}>
+                      設計堆砂量 Vs = {fr && forest
+                        ? `${f3(fr.sedimentAreaHa)} (ha) × ${forest.input.sedimentRate} (m³/ha/年) × ${forest.input.sedimentYears} (年) = `
+                        : ''}{fi(design.sedimentM3)} (m³){fr ? '' : '　（2.1 による）'}
+                    </Text>
+                    <Text style={styles.calcLine}>∴ 必要貯留量 V = Vf + Vs = {fi(design.requiredStorageM3)} (m³)</Text>
+                  </>
+                )}
+              </View>
+            )}
+          </>
         )}
       </Page>
 
@@ -364,8 +376,10 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <PageChrome pageNo={3 + extra} />
         <Text style={styles.sectionTitle}>{sec(2)} ハイドログラフ及び貯留量曲線</Text>
 
-        <Text style={styles.clause}>1) 流入量曲線（ハイドログラフ）</Text>
-        {curveRows.length > 0 ? (
+        {!exact && <Text style={styles.clause}>1) 流入量曲線（ハイドログラフ）</Text>}
+        {general && exact ? (
+          <ExactCharts general={general} exact={exact} allowableDischargeM3s={basic.allowableDischargeM3s} />
+        ) : curveRows.length > 0 ? (
           <>
             <XYChart
               xMax={tMax}
@@ -504,15 +518,17 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <Text style={styles.chapterTitle}>4章 放流施設</Text>
         <Text style={styles.sectionTitle}>4.1 放流量計算</Text>
 
-        <View style={styles.table}>
+        {exact ? (
+          <ExactDischargeSection exact={exact} allowableDischargeM3s={basic.allowableDischargeM3s} waterDepthM={structureInput.waterDepthM} />
+        ) : <View style={styles.table}>
           <KVRow label="放流施設形式" value={dischargeTypeLabel} />
           {hasOrifice && <KVRow label="オリフィス孔径 D (m)" value={f3(dischargeInput.orificeDiameterM)} />}
           {hasOrifice && <KVRow label="オリフィス個数" value={`${dischargeInput.orificeCount} 個`} />}
           {hasWeir && <KVRow label="越流長 Lw (m)" value={f2(dischargeInput.weirLengthM)} />}
           <KVRow label="設計水深 h (m)" value={f2(structureInput.waterDepthM)} last />
-        </View>
+        </View>}
 
-        {dischargeResult ? (
+        {exact ? null : dischargeResult ? (
           <>
             {hasOrifice && (
               <>
@@ -594,7 +610,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           <ItemRow item="洪水到達時間" unit="min" value={f1(hydrologyInput.concentrationTimeMin)} />
           <ItemRow item="許容放流量 Qa" unit="m³/s" value={f3(basic.allowableDischargeM3s)} note={fr ? `${fr.allowableBasis}による` : ''} />
           <ItemRow item="計画流出量 Q" unit="m³/s" value={hydrologyResult ? f3(hydrologyResult.peakFlowM3s) : '－'} />
-          <ItemRow item="臨界継続時間" unit="min" value={hydrologyResult ? String(hydrologyResult.criticalDurationMin) : '－'} />
+          <ItemRow item={exact ? '最高水位となる時刻' : '臨界継続時間'} unit="min" value={hydrologyResult ? String(hydrologyResult.criticalDurationMin) : '－'} />
           <ItemRow item="必要貯留量 V（堆砂量を含む）" unit="m³" value={hydrologyResult ? fi(hydrologyResult.requiredStorageM3) : '－'} />
           {design && <ItemRow item="　うち設計堆砂量 Vs" unit="m³" value={fi(design.sedimentM3)} />}
           <ItemRow item="断面形状" unit="－" value={shapeLabel} />
@@ -627,9 +643,10 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
               : ''}
           />
           <ItemRow item="放流施設形式" unit="－" value={dischargeTypeLabel} />
+          {exact && <ItemRow item="オリフィス寸法 / 個数" unit="m / 個" value={orificeLabel(exact)} />}
           {hasOrifice && <ItemRow item="オリフィス孔径 / 個数" unit="m / 個" value={`${f3(dischargeInput.orificeDiameterM)} / ${dischargeInput.orificeCount}`} />}
           {hasWeir && <ItemRow item="越流長 Lw" unit="m" value={f2(dischargeInput.weirLengthM)} />}
-          <ItemRow item="合計放流量 Q" unit="m³/s" value={dischargeResult ? f3(dischargeResult.totalDischargeM3s) : '－'} />
+          <ItemRow item={exact ? '最大放流量 Q' : '合計放流量 Q'} unit="m³/s" value={dischargeResult ? f3(dischargeResult.totalDischargeM3s) : '－'} />
           <ItemRow
             item="放流量の判定"
             unit="－"
@@ -639,6 +656,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           />
         </View>
       </Page>
+      {exact && <ExactTablePages exact={exact} firstPage={7 + extra + split} />}
     </Document>
   )
 }
