@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { calcRainfallIntensity, calcPeakFlow, calcRequiredStorage } from '../hydrology'
+import { calcRainfallIntensity, calcPeakFlow, calcRequiredStorage, calcSimplifiedStorage } from '../hydrology'
 import { IBARAKI_RAINFALL } from '../../standards/rainfall'
 
 const MITO = IBARAKI_RAINFALL.regions.mito.coefficients
@@ -51,5 +51,29 @@ describe('calcRequiredStorage', () => {
       rainfall: MITO[5],
     })
     expect(result.requiredStorageM3).toBe(0)
+  })
+})
+
+describe('calcSimplifiedStorage', () => {
+  it('つくば市技術基準の計算例（館野1/5, rc=34.677, f=0.794, A=5.4ha → 1081m³）を再現する', () => {
+    const s = calcSimplifiedStorage(IBARAKI_RAINFALL.regions.tateno.coefficients[5], 34.677, 0.794, 5.4)
+    expect(Math.abs(s.volumeM3 - 1081)).toBeLessThan(3)
+  })
+})
+
+describe('calcRequiredStorage（簡便式）', () => {
+  const base = { basinAreaHa: 2, runoffCoefficient: 0.65, allowableDischargeM3s: 0.2, concentrationTimeMin: 30, rainfall: MITO[10] }
+
+  it('許容放流量の1/2を差し引いて最大値を求める', () => {
+    // t=58分: (0.65×2/360×1765/(58^0.75+8.22) − 0.2/2) × 58 × 60 = 410.6
+    const r = calcRequiredStorage(base)
+    expect(r.requiredStorageM3).toBe(411)
+    expect(r.criticalDurationMin).toBe(58)
+  })
+
+  it('到達時間のピーク流量が許容放流量以下なら0とする', () => {
+    // 到達時間30分のピーク流量は 0.303 m³/s
+    expect(calcRequiredStorage({ ...base, allowableDischargeM3s: 0.31 }).requiredStorageM3).toBe(0)
+    expect(calcRequiredStorage({ ...base, allowableDischargeM3s: 0.3 }).requiredStorageM3).toBeGreaterThan(0)
   })
 })

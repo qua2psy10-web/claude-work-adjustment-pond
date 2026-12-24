@@ -5,9 +5,11 @@ import type { AppState, HydrologyResult } from '../types'
 import type { StructureCalcResult } from '../calc/structure'
 import type { DischargeCalcResult } from '../calc/discharge'
 import { prefectureStandards } from '../standards/ibaraki'
-import { calcRainfallIntensity, calcPeakFlow } from '../calc/hydrology'
+import {
+  calcRainfallIntensity, calcPeakFlow, storageAt, MAX_DURATION_MIN, UNCONVERGED_WARNING,
+} from '../calc/hydrology'
 import { FOREST_STANDARDS } from '../standards/forest'
-import { forestStorageAt, type ForestDesign } from '../calc/forest'
+import type { ForestDesign } from '../calc/forest'
 import { XYChart, PondSection } from './charts'
 import { ForestBasinPage, ForestSpillwaySection } from './ForestSections'
 
@@ -164,15 +166,15 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
   const basisTitle = isForest ? '林地開発許可（森林法）' : '防災調整池（恒久施設）'
   const formula = 'r = a / (t^n + b)'
   const intensityAt = (t: number) => (coeff ? calcRainfallIntensity(t, coeff) : 0)
-  const storageAt = (t: number, q: number) =>
-    fr && coeff
-      ? forestStorageAt(t, coeff, fr.rcMmhr, fr.designRunoff, fr.basinAreaHa)
-      : Math.max(0, (q - basic.allowableDischargeM3s) * t * 60)
+  // 許容放流量に対応する降雨強度
+  const rc = runoffC > 0 && basic.basinAreaHa > 0
+    ? (360 * basic.allowableDischargeM3s) / (runoffC * basic.basinAreaHa)
+    : 0
   // 最大となる継続時間が表・グラフに収まるよう範囲を決める
-  const tMax = fr && fr.criticalDurationMin > 360 ? 1440 : 360
+  const tMax = hydrologyResult && hydrologyResult.criticalDurationMin > 360 ? 1440 : 360
   // 洪水調節容量（林地開発では堆砂量を除く値）
   const floodStorageM3 = fr ? fr.floodStorageM3 : hydrologyResult?.requiredStorageM3 ?? 0
-  const noControl = fr !== undefined && fr.floodStorageM3 === 0
+  const noControl = hydrologyResult !== null && floodStorageM3 === 0
   // 林地開発では 2.1 流域条件のページが加わる
   const extra = fr ? 1 : 0
   const sec = (n: number) => `2.${n + extra}`
@@ -182,7 +184,7 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
     ? Array.from({ length: 18 }, (_, i) => ((i + 1) * tMax) / 18).map((t) => {
         const r = intensityAt(t)
         const q = calcPeakFlow(runoffC, r, basic.basinAreaHa)
-        const v = noControl ? 0 : storageAt(t, q)
+        const v = noControl ? 0 : storageAt(t, coeff, rc, runoffC, basic.basinAreaHa)
         return { t, r, q, v }
       })
     : []
@@ -192,7 +194,7 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
     ? Array.from({ length: 72 }, (_, i) => ((i + 1) * tMax) / 72).map((t) => {
         const r = intensityAt(t)
         const q = calcPeakFlow(runoffC, r, basic.basinAreaHa)
-        const v = noControl ? 0 : storageAt(t, q)
+        const v = noControl ? 0 : storageAt(t, coeff, rc, runoffC, basic.basinAreaHa)
         return { t, q, v }
       })
     : []
@@ -306,9 +308,9 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
 
         <Text style={styles.clause}>3) 必要調節容量</Text>
         <View style={styles.calcBlock}>
-          <Text style={styles.calcLine}>{fr ? 'V(t) = ( r - rc / 2 ) × 60 × t × f × A / 360　（簡便式）' : 'V(t) = ( Q(t) - Qa ) × t × 60'}</Text>
+          <Text style={styles.calcLine}>V(t) = ( r - rc / 2 ) × 60 × t × f × A / 360　（簡便式）</Text>
           <Text style={styles.calcLine}>
-            Qa = {f3(basic.allowableDischargeM3s)} (m³/s){fr ? `　　rc = 360 × Qa / ( f × A ) = ${f3(fr.rcMmhr)} (mm/hr)` : ''}
+            Qa = {f3(basic.allowableDischargeM3s)} (m³/s)　　rc = 360 × Qa / ( f × A ) = {f3(rc)} (mm/hr)
           </Text>
         </View>
         {storageRows.length > 0 && (
@@ -339,6 +341,9 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
             <Text style={styles.calcLine}>
               ∴ {fr ? '洪水調節容量 Vf' : '必要調節容量 V'} = {fi(floodStorageM3)} (m³)
             </Text>
+            {!fr && !noControl && hydrologyResult.criticalDurationMin >= MAX_DURATION_MIN && (
+              <Text style={styles.calcLine}>※ {UNCONVERGED_WARNING}</Text>
+            )}
             {fr && forest && (
               <>
                 <Text style={styles.calcLine}>
@@ -376,7 +381,7 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
               legendPos="tr"
             />
             <Text style={[styles.calcLine, { marginLeft: 14, marginBottom: 8 }]}>
-              流入量 Q(t) と許容放流量 Qa の差が調節池による調節量となる。
+              流入量 Q(t) のうち許容放流量 Qa を超える分を調節池で調節する。
             </Text>
 
             <Text style={styles.clause}>2) 必要調節容量曲線</Text>

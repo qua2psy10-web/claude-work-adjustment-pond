@@ -1,4 +1,5 @@
 import type { BasicConditions, HydrologyInput, HydrologyResult } from '../../types'
+import { MAX_DURATION_MIN, UNCONVERGED_WARNING } from '../../calc/hydrology'
 import type { ForestDesign } from '../../calc/forest'
 import type { PrefectureStandard } from '../../standards/index'
 
@@ -75,6 +76,9 @@ export function HydrologyForm({ value, basic, result, standard, forest, onChange
             <div className="text-sm text-gray-400 bg-gray-50 rounded p-4">
               基本条件を入力すると自動計算されます
             </div>
+          )}
+          {result && result.requiredStorageM3 > 0 && result.criticalDurationMin >= MAX_DURATION_MIN && (
+            <p className="text-xs text-amber-800 bg-amber-50 rounded p-2">{UNCONVERGED_WARNING}</p>
           )}
         </div>
       </div>

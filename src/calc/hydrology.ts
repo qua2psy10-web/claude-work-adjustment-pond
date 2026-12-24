@@ -14,6 +14,29 @@ export function calcPeakFlow(
   return (1 / 360) * runoffCoefficient * rainfallIntensityMmhr * basinAreaHa
 }
 
+// 簡便式 V = (ri − rc/2)・60・ti・f・A / 360 [m³]、rc = 360・Qa / (f・A)
+// 出典: 茨城県「大規模宅地開発に伴う調整池技術基準」の算定式（つくば市「開発許可の技術基準」に掲載）
+export function storageAt(
+  t: number, coeff: RainfallCoefficients, rc: number, f: number, areaHa: number,
+): number {
+  return Math.max(0, ((calcRainfallIntensity(t, coeff) - rc / 2) * 60 * t * f * areaHa) / 360)
+}
+
+export const MAX_DURATION_MIN = 1440
+export const UNCONVERGED_WARNING =
+  '必要調節容量が降雨継続時間24時間で最大に達しておらず、簡便式では過小となるおそれがあります。厳密計算法で確認してください。'
+
+export function calcSimplifiedStorage(
+  coeff: RainfallCoefficients, rc: number, f: number, areaHa: number,
+): { volumeM3: number; durationMin: number } {
+  let best = { volumeM3: 0, durationMin: 1 }
+  for (let t = 1; t <= MAX_DURATION_MIN; t++) {
+    const v = storageAt(t, coeff, rc, f, areaHa)
+    if (v > best.volumeM3) best = { volumeM3: v, durationMin: t }
+  }
+  return best
+}
+
 interface RequiredStorageParams {
   basinAreaHa: number
   runoffCoefficient: number
@@ -29,45 +52,22 @@ interface RequiredStorageResult {
   rainfallIntensityMmhr: number
 }
 
-// 必要貯留量の算定（複数継続時間で最大値を選択）
-// 各継続時間 t について V(t) = (Q(t) - Q_allow) × t × 60 を計算し最大値を返す
+// 必要貯留量の算定。到達時間におけるピーク流量が許容放流量以下なら調節不要（0）とし、
+// それ以外は簡便式を降雨継続時間 1〜1440 分で計算した最大値を採る
 export function calcRequiredStorage(params: RequiredStorageParams): RequiredStorageResult {
   const {
-    basinAreaHa,
-    runoffCoefficient,
-    allowableDischargeM3s,
-    concentrationTimeMin,
-    rainfall,
+    basinAreaHa: area, runoffCoefficient: f, allowableDischargeM3s: qa, concentrationTimeMin, rainfall,
   } = params
 
-  // t = 10分〜360分を1分刻みで探索
-  const durations = Array.from({ length: 351 }, (_, i) => i + 10)
-
-  let maxStorage = 0
-  let criticalDuration = concentrationTimeMin
-  let criticalIntensity = 0
-
-  // 到達時間でのピーク流量を計算
-  const peakIntensity = calcRainfallIntensity(concentrationTimeMin, rainfall)
-  const peakFlow = calcPeakFlow(runoffCoefficient, peakIntensity, basinAreaHa)
-
-  for (const t of durations) {
-    const r = calcRainfallIntensity(t, rainfall)
-    const q = calcPeakFlow(runoffCoefficient, r, basinAreaHa)
-    const excess = q - allowableDischargeM3s
-    if (excess <= 0) continue
-    const v = excess * t * 60 // [m³]
-    if (v > maxStorage) {
-      maxStorage = v
-      criticalDuration = t
-      criticalIntensity = r
-    }
-  }
+  const peakFlow = calcPeakFlow(f, calcRainfallIntensity(concentrationTimeMin, rainfall), area)
+  const { volumeM3, durationMin } = peakFlow > qa
+    ? calcSimplifiedStorage(rainfall, (360 * qa) / (f * area), f, area)
+    : { volumeM3: 0, durationMin: concentrationTimeMin }
 
   return {
-    requiredStorageM3: Math.ceil(maxStorage),
-    criticalDurationMin: criticalDuration,
+    requiredStorageM3: Math.ceil(volumeM3),
+    criticalDurationMin: durationMin,
     peakFlowM3s: peakFlow,
-    rainfallIntensityMmhr: criticalIntensity,
+    rainfallIntensityMmhr: calcRainfallIntensity(durationMin, rainfall),
   }
 }

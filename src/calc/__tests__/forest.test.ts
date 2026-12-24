@@ -1,15 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { IBARAKI_RAINFALL } from '../../standards/rainfall'
-import { calcForest, calcForestStorage, defaultForestInput, forestUnitTime } from '../forest'
+import { calcForest, defaultForestInput, forestUnitTime } from '../forest'
 
 const MITO = IBARAKI_RAINFALL.regions.mito.coefficients
-
-describe('calcForestStorage', () => {
-  it('つくば市技術基準の計算例（館野1/5, rc=34.677, f=0.794, A=5.4ha → 1081m³）を再現する', () => {
-    const s = calcForestStorage(IBARAKI_RAINFALL.regions.tateno.coefficients[5], 34.677, 0.794, 5.4)
-    expect(Math.abs(s.volumeM3 - 1081)).toBeLessThan(3)
-  })
-})
 
 describe('calcForest', () => {
   const base = () => {

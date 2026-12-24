@@ -1,4 +1,6 @@
-import { calcPeakFlow, calcRainfallIntensity } from './hydrology'
+import {
+  calcPeakFlow, calcRainfallIntensity, calcSimplifiedStorage, MAX_DURATION_MIN, UNCONVERGED_WARNING,
+} from './hydrology'
 import type { RainfallCoefficients } from '../standards/rainfall'
 import { WEIR_COEFF } from './discharge'
 import {
@@ -78,26 +80,6 @@ export function forestUnitTime(areaHa: number): number | null {
 
 export const sumAreas = (v: CoverValues) => COVERS.reduce((s, k) => s + v[k], 0)
 
-// 簡便式 V = (ri − rc/2)・60・ti・f・A / 360 [m³]
-export function forestStorageAt(
-  t: number, coeff: RainfallCoefficients, rc: number, f: number, areaHa: number,
-): number {
-  return Math.max(0, ((calcRainfallIntensity(t, coeff) - rc / 2) * 60 * t * f * areaHa) / 360)
-}
-
-export const MAX_DURATION_MIN = 1440
-
-export function calcForestStorage(
-  coeff: RainfallCoefficients, rc: number, f: number, areaHa: number,
-): { volumeM3: number; durationMin: number } {
-  let best = { volumeM3: 0, durationMin: 1 }
-  for (let t = 1; t <= MAX_DURATION_MIN; t++) {
-    const v = forestStorageAt(t, coeff, rc, f, areaHa)
-    if (v > best.volumeM3) best = { volumeM3: v, durationMin: t }
-  }
-  return best
-}
-
 const PHASE_LABELS: Record<ForestPhase, string> = { before: '開発前', during: '開発中', after: '開発後' }
 
 export function calcForest(
@@ -153,7 +135,7 @@ export function calcForest(
 
   const rc = (360 * allowable.q) / (f * area)
   const needsControl = peakDesign > allowable.q + 1e-9
-  const storage = needsControl ? calcForestStorage(coeff, rc, f, area) : { volumeM3: 0, durationMin: tc }
+  const storage = needsControl ? calcSimplifiedStorage(coeff, rc, f, area) : { volumeM3: 0, durationMin: tc }
 
   const sedimentArea = input.developmentAreaHa > 0 ? input.developmentAreaHa : area
   const sediment = sedimentArea * input.sedimentRate * input.sedimentYears
@@ -173,7 +155,7 @@ export function calcForest(
 
   const warnings: string[] = []
   if (needsControl && storage.durationMin >= MAX_DURATION_MIN) {
-    warnings.push('必要調節容量が降雨継続時間24時間で最大に達しておらず、簡便式では過小となるおそれがあります。厳密計算法で確認してください。')
+    warnings.push(UNCONVERGED_WARNING)
   }
   if (needsControl && allowable.q / area < 0.02) {
     warnings.push('許容放流比流量が 0.02 m³/s/ha 未満です。排水に長時間を要するため、容量の割増しを管理者と協議してください。')
