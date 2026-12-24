@@ -1,20 +1,23 @@
 import { useState, useMemo } from 'react'
 import { TabBar } from './components/TabBar'
 import { BasicConditionsForm } from './components/forms/BasicConditionsForm'
+import { ForestForm } from './components/forms/ForestForm'
 import { HydrologyForm } from './components/forms/HydrologyForm'
 import { StructureForm } from './components/forms/StructureForm'
 import { DischargeForm } from './components/forms/DischargeForm'
 import { ReportPreview } from './components/report/ReportPreview'
 import { prefectureStandards } from './standards/ibaraki'
 import { calcRequiredStorage } from './calc/hydrology'
+import { calcForest, defaultForestInput, type ForestDesign } from './calc/forest'
 import { calcStructureResult } from './calc/structure'
 import { calcDischargeResult } from './calc/discharge'
-import type { AppState, HydrologyResult } from './types'
+import type { AppState, BasicConditions, HydrologyResult } from './types'
 import type { StructureCalcResult } from './calc/structure'
 import type { DischargeCalcResult } from './calc/discharge'
 
 const defaultState: AppState = {
   basic: {
+    basis: 'general',
     projectName: '',
     prefecture: 'ibaraki',
     basinAreaHa: 0,
@@ -22,6 +25,7 @@ const defaultState: AppState = {
     returnPeriodYears: 10,
     allowableDischargeM3s: 0,
   },
+  forestInput: defaultForestInput('ibaraki'),
   hydrologyInput: { concentrationTimeMin: 30 },
   structureInput: {
     shape: 'trapezoidal',
@@ -46,7 +50,47 @@ export default function App() {
 
   const standard = prefectureStandards[state.basic.prefecture]
 
+  const isForest = state.basic.basis === 'forest'
+  const { forest, forestErrors } = useMemo<{ forest: ForestDesign | null; forestErrors: string[] }>(() => {
+    if (state.basic.basis !== 'forest') return { forest: null, forestErrors: [] }
+    const { result, errors } = calcForest(state.forestInput, state.basic.prefecture, state.basic.returnPeriodYears)
+    return { forest: result && { input: state.forestInput, result }, forestErrors: errors }
+  }, [state.basic, state.forestInput])
+
+  // 林地開発基準では流域面積・許容放流量・到達時間を基準から算定した値に置き換える
+  const design = useMemo<AppState>(() => {
+    if (state.basic.basis !== 'forest') return state
+    return {
+      ...state,
+      basic: {
+        ...state.basic,
+        basinAreaHa: forest?.result.basinAreaHa ?? 0,
+        allowableDischargeM3s: forest?.result.allowableDischargeM3s ?? 0,
+      },
+      hydrologyInput: { concentrationTimeMin: forest?.result.concentrationTimeMin ?? 10 },
+    }
+  }, [state, forest])
+
+  const changeBasic = (basic: BasicConditions) => setState((s) => {
+    const next = { ...s, basic }
+    if (basic.basis === 'forest' && s.basic.basis !== 'forest') {
+      next.basic = { ...basic, returnPeriodYears: 30 }
+    }
+    if (basic.prefecture !== s.basic.prefecture) {
+      next.forestInput = { ...s.forestInput, region: defaultForestInput(basic.prefecture).region }
+    }
+    return next
+  })
+
   const hydrologyResult = useMemo<HydrologyResult | null>(() => {
+    if (isForest) {
+      return forest && {
+        rainfallIntensityMmhr: forest.result.criticalIntensityMmhr,
+        peakFlowM3s: forest.result.peakDesignM3s,
+        requiredStorageM3: forest.result.requiredStorageM3,
+        criticalDurationMin: forest.result.criticalDurationMin,
+      }
+    }
     if (!standard || state.basic.basinAreaHa <= 0) return null
     const runoffCoeff = standard.runoffCoefficients[state.basic.landUse]
     const res = calcRequiredStorage({
@@ -63,7 +107,7 @@ export default function App() {
       requiredStorageM3: res.requiredStorageM3,
       criticalDurationMin: res.criticalDurationMin,
     }
-  }, [state.basic, state.hydrologyInput, standard])
+  }, [state.basic, state.hydrologyInput, standard, isForest, forest])
 
   const structureResult = useMemo<StructureCalcResult | null>(() => {
     if (!hydrologyResult) return null
@@ -78,14 +122,16 @@ export default function App() {
     return calcDischargeResult({
       ...state.dischargeInput,
       waterDepthM: structureResult.waterDepthM,
-      allowableDischargeM3s: state.basic.allowableDischargeM3s,
+      allowableDischargeM3s: design.basic.allowableDischargeM3s,
     })
-  }, [state.dischargeInput, structureResult, state.basic.allowableDischargeM3s])
+  }, [state.dischargeInput, structureResult, design.basic.allowableDischargeM3s])
+
+  const freeboardOk = !forest || state.structureInput.freeboardM >= forest.result.requiredFreeboardM - 1e-9
 
   const tabs = [
-    { id: 1, label: '① 基本条件', isValid: state.basic.projectName !== '' && state.basic.basinAreaHa > 0 },
+    { id: 1, label: '① 基本条件', isValid: state.basic.projectName !== '' && design.basic.basinAreaHa > 0 },
     { id: 2, label: '② 水文計算', isValid: hydrologyResult !== null },
-    { id: 3, label: '③ 構造設計', isValid: structureResult?.isCapacityOk ?? null },
+    { id: 3, label: '③ 構造設計', isValid: structureResult ? structureResult.isCapacityOk && freeboardOk : null },
     { id: 4, label: '④ 放流設備', isValid: dischargeResult?.isDischargeOk ?? null },
     { id: 5, label: '⑤ 報告書', isValid: null },
   ]
@@ -100,16 +146,24 @@ export default function App() {
           <TabBar tabs={tabs} activeTab={activeTab} onSelect={setActiveTab} />
           <div className="p-6">
             {activeTab === 1 && (
-              <BasicConditionsForm
-                value={state.basic}
-                standard={standard}
-                onChange={(basic: any) => setState((s) => ({ ...s, basic }))}
-              />
+              <div className="space-y-6">
+                <BasicConditionsForm value={state.basic} standard={standard} onChange={changeBasic} />
+                {isForest && (
+                  <ForestForm
+                    value={state.forestInput}
+                    prefecture={state.basic.prefecture}
+                    result={forest?.result ?? null}
+                    errors={forestErrors}
+                    onChange={(forestInput) => setState((s) => ({ ...s, forestInput }))}
+                  />
+                )}
+              </div>
             )}
             {activeTab === 2 && (
               <HydrologyForm
-                value={state.hydrologyInput}
-                basic={state.basic}
+                value={design.hydrologyInput}
+                basic={design.basic}
+                forest={forest}
                 result={hydrologyResult}
                 standard={standard}
                 onChange={(hydrologyInput: any) => setState((s) => ({ ...s, hydrologyInput }))}
@@ -120,6 +174,7 @@ export default function App() {
                 value={state.structureInput}
                 result={structureResult}
                 requiredStorageM3={hydrologyResult?.requiredStorageM3 ?? 0}
+                requiredFreeboardM={forest?.result.requiredFreeboardM}
                 onChange={(structureInput: any) => setState((s) => ({ ...s, structureInput }))}
               />
             )}
@@ -128,13 +183,15 @@ export default function App() {
                 value={state.dischargeInput}
                 result={dischargeResult}
                 waterDepthM={structureResult?.waterDepthM ?? 0}
-                allowableDischargeM3s={state.basic.allowableDischargeM3s}
+                allowableDischargeM3s={design.basic.allowableDischargeM3s}
                 onChange={(dischargeInput: any) => setState((s) => ({ ...s, dischargeInput }))}
               />
             )}
             {activeTab === 5 && (
               <ReportPreview
-                state={state}
+                state={design}
+                forest={forest}
+                freeboardOk={freeboardOk}
                 hydrologyResult={hydrologyResult}
                 structureResult={structureResult}
                 dischargeResult={dischargeResult}

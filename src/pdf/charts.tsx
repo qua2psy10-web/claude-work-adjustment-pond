@@ -123,7 +123,9 @@ export function XYChart({
             stroke="#000" strokeWidth={0.5} strokeDasharray="2,2"
           />
           <Circle cx={sx(marker.x)} cy={sy(marker.y)} r={2.2} fill="#000" />
-          <SvgText x={sx(marker.x) + 5} y={sy(marker.y) - 5} textAnchor="start" style={LABEL_FONT}>
+          <SvgText
+            x={sx(marker.x) + (marker.x > xMax * 0.6 ? -5 : 5)} y={sy(marker.y) - 5}
+            textAnchor={marker.x > xMax * 0.6 ? 'end' : 'start'} style={LABEL_FONT}>
             {marker.label}
           </SvgText>
         </>

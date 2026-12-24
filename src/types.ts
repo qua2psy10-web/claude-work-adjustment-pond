@@ -1,3 +1,5 @@
+import type { ForestInput } from './calc/forest'
+
 // 土地利用区分
 export type LandUseType =
   | 'residential_high'   // 住宅地（高密度）
@@ -20,7 +22,11 @@ export type SlopeLiningType = 'concrete' | 'stone' | 'block' | 'grass'
 
 // --- 入力値 ---
 
+// 適用基準: general = 防災調整池、forest = 林地開発許可
+export type DesignBasis = 'general' | 'forest'
+
 export interface BasicConditions {
+  basis: DesignBasis
   projectName: string
   prefecture: string          // 'ibaraki'
   basinAreaHa: number         // 流域面積 (ha)
@@ -80,6 +86,7 @@ export interface DischargeResult {
 
 export interface AppState {
   basic: BasicConditions
+  forestInput: ForestInput
   hydrologyInput: HydrologyInput
   structureInput: StructureInput
   dischargeInput: DischargeInput

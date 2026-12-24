@@ -2,7 +2,7 @@ import type { DischargeType } from '../types'
 
 const GRAVITY = 9.81
 const ORIFICE_COEFF = 0.6
-const WEIR_COEFF = 1.6
+export const WEIR_COEFF = 1.6
 
 interface OrificeParams {
   diameterM: number

@@ -1,3 +1,4 @@
+import { NumberInput } from '../NumberInput'
 import type { StructureInput, PoolShape, SlopeLiningType } from '../../types'
 import type { StructureCalcResult } from '../../calc/structure'
 import { CrossSectionDrawing } from '../drawings/CrossSectionDrawing'
@@ -6,10 +7,11 @@ interface Props {
   value: StructureInput
   result: StructureCalcResult | null
   requiredStorageM3: number
+  requiredFreeboardM?: number
   onChange: (v: StructureInput) => void
 }
 
-export function StructureForm({ value, result, requiredStorageM3, onChange }: Props) {
+export function StructureForm({ value, result, requiredStorageM3, requiredFreeboardM, onChange }: Props) {
   const set = <K extends keyof StructureInput>(key: K, v: StructureInput[K]) =>
     onChange({ ...value, [key]: v })
 
@@ -28,27 +30,27 @@ export function StructureForm({ value, result, requiredStorageM3, onChange }: Pr
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">池底幅 (m)</label>
-            <input type="number" min={0.5} step={0.1} value={value.bottomWidthM}
-              onChange={(e) => set('bottomWidthM', parseFloat(e.target.value) || 0)}
+            <NumberInput min={0.5} step={0.1} value={value.bottomWidthM}
+              onChange={(n) => set('bottomWidthM', n || 0)}
               className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">池長 (m)</label>
-            <input type="number" min={1} step={0.5} value={value.poolLengthM}
-              onChange={(e) => set('poolLengthM', parseFloat(e.target.value) || 0)}
+            <NumberInput min={1} step={0.5} value={value.poolLengthM}
+              onChange={(n) => set('poolLengthM', n || 0)}
               className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">設計水深 (m)</label>
-            <input type="number" min={0.1} step={0.1} value={value.waterDepthM}
-              onChange={(e) => set('waterDepthM', parseFloat(e.target.value) || 0)}
+            <NumberInput min={0.1} step={0.1} value={value.waterDepthM}
+              onChange={(n) => set('waterDepthM', n || 0)}
               className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
           </div>
           {value.shape === 'trapezoidal' && (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">法面勾配 (1:n)</label>
-              <input type="number" min={0.5} step={0.1} value={value.slopeRatio}
-                onChange={(e) => set('slopeRatio', parseFloat(e.target.value) || 1.5)}
+              <NumberInput min={0.5} step={0.1} value={value.slopeRatio}
+                onChange={(n) => set('slopeRatio', n || 1.5)}
                 className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
             </div>
           )}
@@ -64,9 +66,14 @@ export function StructureForm({ value, result, requiredStorageM3, onChange }: Pr
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">余裕高 (m)</label>
-            <input type="number" min={0.1} step={0.05} value={value.freeboardM}
-              onChange={(e) => set('freeboardM', parseFloat(e.target.value) || 0.3)}
+            <NumberInput min={0.1} step={0.05} value={value.freeboardM}
+              onChange={(n) => set('freeboardM', n || 0.3)}
               className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
+            {requiredFreeboardM !== undefined && (
+              <p className={`text-xs mt-1 ${value.freeboardM >= requiredFreeboardM - 1e-9 ? 'text-green-700' : 'text-red-600'}`}>
+                計画高水位から天端まで {requiredFreeboardM.toFixed(2)} m 以上必要
+              </p>
+            )}
           </div>
         </div>
         <div className="space-y-4">

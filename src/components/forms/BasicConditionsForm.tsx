@@ -1,4 +1,6 @@
-import type { BasicConditions, LandUseType } from '../../types'
+import { NumberInput } from '../NumberInput'
+import type { BasicConditions, DesignBasis, LandUseType } from '../../types'
+import { FOREST_RETURN_PERIODS } from '../../standards/forest'
 import type { PrefectureStandard } from '../../standards/index'
 
 const LAND_USE_LABELS: Record<LandUseType, string> = {
@@ -22,6 +24,9 @@ export function BasicConditionsForm({ value, standard, onChange }: Props) {
   const set = <K extends keyof BasicConditions>(key: K, v: BasicConditions[K]) =>
     onChange({ ...value, [key]: v })
 
+  const isForest = value.basis === 'forest'
+  const returnPeriods = isForest ? FOREST_RETURN_PERIODS : standard.availableReturnPeriods
+
   return (
     <div className="space-y-6">
       <h2 className="text-base font-semibold text-gray-700">基本条件</h2>
@@ -35,6 +40,18 @@ export function BasicConditionsForm({ value, standard, onChange }: Props) {
             className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
             placeholder="例: ○○団地調整池設計"
           />
+        </div>
+        <div className="col-span-2">
+          <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="basis">適用基準</label>
+          <select
+            id="basis"
+            value={value.basis}
+            onChange={(e) => set('basis', e.target.value as DesignBasis)}
+            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+          >
+            <option value="general">防災調整池（恒久施設）</option>
+            <option value="forest">林地開発許可（森林法）</option>
+          </select>
         </div>
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">都道府県</label>
@@ -54,19 +71,18 @@ export function BasicConditionsForm({ value, standard, onChange }: Props) {
             onChange={(e) => set('returnPeriodYears', Number(e.target.value))}
             className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
           >
-            {standard.availableReturnPeriods.map((y) => (
-              <option key={y} value={y}>{y}年</option>
+            {returnPeriods.map((y) => (
+              <option key={y} value={y}>{y}年{isForest && y === 50 ? '（管理者協議による）' : ''}</option>
             ))}
           </select>
         </div>
+        {!isForest && (<>
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">流域面積 (ha)</label>
-          <input
-            type="number"
-            min={0}
+          <NumberInput
             step={0.01}
-            value={value.basinAreaHa || ''}
-            onChange={(e) => set('basinAreaHa', parseFloat(e.target.value) || 0)}
+            value={value.basinAreaHa}
+            onChange={(n) => set('basinAreaHa', n)}
             className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
           />
         </div>
@@ -84,12 +100,10 @@ export function BasicConditionsForm({ value, standard, onChange }: Props) {
         </div>
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">許容放流量 (m³/s)</label>
-          <input
-            type="number"
-            min={0}
+          <NumberInput
             step={0.001}
-            value={value.allowableDischargeM3s || ''}
-            onChange={(e) => set('allowableDischargeM3s', parseFloat(e.target.value) || 0)}
+            value={value.allowableDischargeM3s}
+            onChange={(n) => set('allowableDischargeM3s', n)}
             className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
           />
         </div>
@@ -103,6 +117,7 @@ export function BasicConditionsForm({ value, standard, onChange }: Props) {
           />
           <p className="text-xs text-gray-400 mt-1">土地利用区分から自動設定</p>
         </div>
+        </>)}
       </div>
     </div>
   )

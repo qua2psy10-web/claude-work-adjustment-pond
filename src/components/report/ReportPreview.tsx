@@ -1,23 +1,27 @@
 import { PDFDownloadLink } from '@react-pdf/renderer'
 import { PondReportPDF } from '../../pdf/PondReportPDF'
 import type { AppState, HydrologyResult } from '../../types'
+import type { ForestDesign } from '../../calc/forest'
 import type { StructureCalcResult } from '../../calc/structure'
 import type { DischargeCalcResult } from '../../calc/discharge'
 
 interface Props {
   state: AppState
+  forest: ForestDesign | null
+  freeboardOk: boolean
   hydrologyResult: HydrologyResult | null
   structureResult: StructureCalcResult | null
   dischargeResult: DischargeCalcResult | null
 }
 
-export function ReportPreview({ state, hydrologyResult, structureResult, dischargeResult }: Props) {
-  const allOk = structureResult?.isCapacityOk && dischargeResult?.isDischargeOk
+export function ReportPreview({ state, forest, freeboardOk, hydrologyResult, structureResult, dischargeResult }: Props) {
+  const allOk = structureResult?.isCapacityOk && dischargeResult?.isDischargeOk && freeboardOk
 
   const checks = [
     { label: '基本条件', ok: state.basic.projectName !== '' && state.basic.basinAreaHa > 0 },
     { label: '水文計算', ok: hydrologyResult !== null },
     { label: '構造設計（容量OK）', ok: structureResult?.isCapacityOk === true },
+    ...(forest ? [{ label: '天端高（余裕高OK）', ok: freeboardOk }] : []),
     { label: '放流設備（放流量OK）', ok: dischargeResult?.isDischargeOk === true },
   ]
 
@@ -44,6 +48,7 @@ export function ReportPreview({ state, hydrologyResult, structureResult, dischar
         document={
           <PondReportPDF
             state={state}
+            forest={forest}
             hydrologyResult={hydrologyResult}
             structureResult={structureResult}
             dischargeResult={dischargeResult}

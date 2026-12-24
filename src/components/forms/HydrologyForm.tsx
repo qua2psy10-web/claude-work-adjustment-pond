@@ -1,4 +1,5 @@
 import type { BasicConditions, HydrologyInput, HydrologyResult } from '../../types'
+import type { ForestDesign } from '../../calc/forest'
 import type { PrefectureStandard } from '../../standards/index'
 
 interface Props {
@@ -6,6 +7,7 @@ interface Props {
   basic: BasicConditions
   result: HydrologyResult | null
   standard: PrefectureStandard
+  forest: ForestDesign | null
   onChange: (v: HydrologyInput) => void
 }
 
@@ -18,8 +20,11 @@ function ResultRow({ label, value, unit }: { label: string; value: string; unit:
   )
 }
 
-export function HydrologyForm({ value, basic, result, standard, onChange }: Props) {
-  const runoffCoeff = standard.runoffCoefficients[basic.landUse]
+export function HydrologyForm({ value, basic, result, standard, forest, onChange }: Props) {
+  const isForest = basic.basis === 'forest'
+  const runoffCoeff = isForest
+    ? forest?.result.designRunoff.toFixed(3) ?? '－'
+    : standard.runoffCoefficients[basic.landUse]
 
   return (
     <div className="space-y-6">
@@ -34,18 +39,20 @@ export function HydrologyForm({ value, basic, result, standard, onChange }: Prop
               min={5}
               max={360}
               step={1}
+              readOnly={isForest}
               value={value.concentrationTimeMin}
               onChange={(e) =>
                 onChange({ concentrationTimeMin: parseInt(e.target.value) || 30 })
               }
-              className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+              className={`w-full border border-gray-300 rounded px-3 py-2 text-sm ${isForest ? 'bg-gray-50 text-gray-500' : ''}`}
             />
+            {isForest && <p className="text-xs text-gray-500 mt-1">流域面積から基準の単位時間表により自動設定</p>}
           </div>
           <div className="text-sm text-gray-500 space-y-1 bg-gray-50 rounded p-3">
-            <div>流域面積: <strong>{basic.basinAreaHa} ha</strong></div>
+            <div>流域面積: <strong>{isForest ? basic.basinAreaHa.toFixed(3) : basic.basinAreaHa} ha</strong></div>
             <div>流出係数 C: <strong>{runoffCoeff}</strong></div>
             <div>確率年: <strong>{basic.returnPeriodYears} 年</strong></div>
-            <div>許容放流量: <strong>{basic.allowableDischargeM3s} m³/s</strong></div>
+            <div>許容放流量: <strong>{isForest ? basic.allowableDischargeM3s.toFixed(3) : basic.allowableDischargeM3s} m³/s</strong></div>
           </div>
         </div>
         <div className="space-y-4">
@@ -54,6 +61,13 @@ export function HydrologyForm({ value, basic, result, standard, onChange }: Prop
             <div className="bg-blue-50 rounded p-4">
               <ResultRow label="降雨強度 r" value={result.rainfallIntensityMmhr.toFixed(1)} unit="mm/hr" />
               <ResultRow label="計画流出量 Q" value={result.peakFlowM3s.toFixed(3)} unit="m³/s" />
+              {forest && (
+                <>
+                  <ResultRow label="開発前ピーク流量 Q0" value={forest.result.peakBeforeM3s.toFixed(3)} unit="m³/s" />
+                  <ResultRow label="洪水調節容量" value={forest.result.floodStorageM3.toLocaleString()} unit="m³" />
+                  <ResultRow label="設計堆砂量" value={forest.result.sedimentM3.toLocaleString()} unit="m³" />
+                </>
+              )}
               <ResultRow label="必要貯留量 V" value={result.requiredStorageM3.toLocaleString()} unit="m³" />
               <ResultRow label="臨界継続時間" value={String(result.criticalDurationMin)} unit="分" />
             </div>
