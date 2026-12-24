@@ -89,4 +89,4 @@ src/
 ## デプロイ
 
 `main` ブランチへの push をトリガーに GitHub Actions（`.github/workflows/`）が
-ビルドを行い、GitHub Pages へ自動反映します。
+テストとビルドを行い、GitHub Pages へ自動反映します。テストに失敗した場合は公開されません。
