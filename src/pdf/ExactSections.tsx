@@ -1,6 +1,7 @@
 import { Page, Text, View } from '@react-pdf/renderer'
 import type { ReactNode } from 'react'
 import type { ExactResult, GeneralDesign } from '../calc/general'
+import type { RoutingRow } from '../calc/routing'
 import { ItemHeader, ItemRow, PageChrome, styles } from './PondReportPDF'
 import { XYChart } from './charts'
 import { CLOGGING_FACTOR, FACILITY_TYPES } from '../calc/infiltration'
@@ -17,6 +18,10 @@ export const orificeLabel = (exact: ExactResult) =>
 
 const Lines = ({ children }: { children: ReactNode }) => <View style={styles.calcBlock}>{children}</View>
 const L = ({ children }: { children: ReactNode }) => <Text style={styles.calcLine}>{children}</Text>
+
+// 浸透施設・オンサイト貯留施設の節番号。2.1 の後に、見込んだ施設の節が順に入る（ページ番号も節の順）
+export const infiltrationSection = 2
+export const onsiteSection = (exact: ExactResult) => (exact.infiltration ? 3 : 2)
 
 // 必要調節容量（貯留追跡計算）の計算条件と結果
 export function ExactStorageBody({ general, exact, allowableDischargeM3s, appendixPage }: {
@@ -37,7 +42,8 @@ export function ExactStorageBody({ general, exact, allowableDischargeM3s, append
       <Text style={styles.clause}>4) 流入ハイドログラフ（合理式連続モデル）</Text>
       <Lines>
         <L>各降雨による流出を、底辺 2tc、頂点 Q = 1/360 ・ f ・ rk ・ A の三角形とし、これを重ね合わせる。</L>
-        {exact.infiltration && <L>浸透処理区域と無処理区域に分け、浸透施設の効果を見込む（2.2 による）。</L>}
+        {exact.infiltration && <L>浸透処理区域と無処理区域に分け、浸透施設の効果を見込む（2.{infiltrationSection} による）。</L>}
+        {exact.onsite && <L>オンサイト貯留施設を経由する区域は、その放流量を流入量とする（2.{onsiteSection(exact)} による）。</L>}
         <L>最大流入量 = {f3(exact.peakInflowM3s)} (m³/s)</L>
       </Lines>
 
@@ -71,12 +77,18 @@ export function ExactStorageBody({ general, exact, allowableDischargeM3s, append
 // 2.2 浸透施設（設計浸透量・設計浸透強度・流出抑制効果）
 export function InfiltrationPage({ general, exact, pageNo }: { general: GeneralDesign; exact: ExactResult; pageNo: number }) {
   if (!exact.infiltration) return null
-  const { design: d, flows, floodStorageWithoutM3: without } = exact.infiltration
+  const { zones, floodStorageWithoutM3: without, floodStorageWithM3: withInf } = exact.infiltration
   const { result: r } = general
+  const d = zones[0].design
+  const byZone = exact.onsite !== null      // オンサイト貯留施設と併用し、流入先の区域ごとに計算した場合
+  const totalM3h = zones.reduce((s, z) => s + z.design.designM3h, 0)
+  const zoneName = (onsite: boolean) => (onsite ? 'オンサイト' : '調整池')
+  const facilities = zones.flatMap((z) => z.design.facilities.map((f) => ({ ...f, onsite: z.onsite })))
   const total = exact.rain.reduce((s, x) => s + (x * exact.concentrationTimeMin) / 60, 0)
   const runoffDepth = (qs: number[]) => qs.reduce((s, q) => s + q, 0) * exact.concentrationTimeMin * 60 / (r.basinAreaHa * 10)
   const heads = ['施設', '幅 W\n(m)', '水頭 H\n(m)', '比浸透量\n(m²)', '係数 C', '単位設計浸透量\n(m³/h)', '数量', '浸透量\n(m³/h)']
-  const flex = (i: number) => ({ flex: i === 0 ? 1.7 : i === 5 ? 1.4 : 1, fontSize: 8 })
+  const nameFlex = exact.onsite ? 2.4 : 1.7
+  const flex = (i: number) => ({ flex: i === 0 ? nameFlex : i === 5 ? 1.4 : 1, fontSize: 8 })
   return (
     <Page size="A4" style={styles.page}>
       <PageChrome pageNo={pageNo} />
@@ -91,13 +103,13 @@ export function InfiltrationPage({ general, exact, pageNo }: { general: GeneralD
         <View style={styles.row}>
           {heads.map((t, i) => <Text key={t} style={[i < 7 ? styles.nHead : styles.nHeadLast, flex(i), { fontWeight: 'bold' }]}>{t}</Text>)}
         </View>
-        {d.facilities.map(({ facility: f, specificM2, factor, unitM3h, totalM3h }, k) => {
+        {facilities.map(({ facility: f, specificM2, factor, unitM3h, totalM3h: facilityM3h, onsite }, k) => {
           const other = f.type === 'other'
           const cells = [
-            other ? 'その他' : FACILITY_TYPES[f.type].label,
+            `${other ? 'その他' : f.type === 'pit' && byZone ? '浸透ます' : FACILITY_TYPES[f.type].label}${byZone ? `［${onsite ? 'ｵﾝｻｲﾄ' : '調整池'}］` : ''}`,
             f.type === 'pit' || f.type === 'trench' ? f2(f.widthM) : '－',
             other ? '－' : f2(f.headM), other ? '－' : f3(specificM2), other ? '－' : f3(factor),
-            unitM3h.toFixed(4), `${f.quantity.toLocaleString()} ${FACILITY_TYPES[f.type].unit}`, f2(totalM3h),
+            unitM3h.toFixed(4), `${f.quantity.toLocaleString()} ${FACILITY_TYPES[f.type].unit}`, f2(facilityM3h),
           ]
           return (
             <View key={k} style={styles.row}>
@@ -106,12 +118,25 @@ export function InfiltrationPage({ general, exact, pageNo }: { general: GeneralD
           )
         })}
         <View style={styles.rowLast}>
-          <Text style={[styles.nCell, { flex: 8.1, fontSize: 8, paddingVertical: 2 }]}>設計浸透量 計</Text>
-          <Text style={[styles.nCellLast, { fontSize: 8, paddingVertical: 2 }]}>{f2(d.designM3h)}</Text>
+          <Text style={[styles.nCell, { flex: nameFlex + 6.4, fontSize: 8, paddingVertical: 2 }]}>設計浸透量 計</Text>
+          <Text style={[styles.nCellLast, { fontSize: 8, paddingVertical: 2 }]}>{f2(totalM3h)}</Text>
         </View>
       </View>
 
       <Text style={styles.clause}>2) 流域の区分</Text>
+      {byZone ? (
+        <>
+          <Grid heads={['流入先', 'A1 (ha)', 'f1', 'A2 (ha)', 'f2', '設計浸透量\n(m³/h)', '設計浸透強度 Ir\n(mm/hr)']}
+            rows={zones.map(({ onsite, design: z }) => [
+              zoneName(onsite), f3(z.treatedHa), f3(z.treatedRunoff), f3(z.untreatedHa), z.untreatedHa > 0 ? f3(z.untreatedRunoff) : '－', f2(z.designM3h), f2(z.intensityMmhr),
+            ])} />
+          <Lines>
+            <L>A1、f1: 浸透処理区域の面積と流出率　　A2、f2: 無処理区域の面積と流出率</L>
+            <L>設計浸透強度 Ir = 設計浸透量 / ( A1 × 10 )</L>
+            {r.runoff < r.runoffRaw && <L>流出率は、合成流出係数の上限（{f1(r.runoff)}）に合わせて {f3(r.runoff / r.runoffRaw)} 倍に補正した値である。</L>}
+          </Lines>
+        </>
+      ) : (<>
       <View style={styles.table}>
         <ItemHeader />
         <ItemRow item="浸透処理区域　面積 A1" unit="ha" value={f3(d.treatedHa)} note={`浸透処理面積率 ${f1((d.treatedHa / r.basinAreaHa) * 100)} %`} />
@@ -123,36 +148,126 @@ export function InfiltrationPage({ general, exact, pageNo }: { general: GeneralD
         <L>設計浸透強度 Ir = 設計浸透量 / ( A1 × 10 ) = {f2(d.designM3h)} / ( {f3(d.treatedHa)} × 10 ) = {f2(d.intensityMmhr)} (mm/hr)</L>
         {r.runoff < r.runoffRaw && <L>流出率は、合成流出係数の上限（{f1(r.runoff)}）に合わせて両区域とも {f3(r.runoff / r.runoffRaw)} 倍に補正した値である。</L>}
       </Lines>
+      </>)}
 
       <Text style={styles.clause}>3) 流出量（有効降雨モデル）</Text>
       <Lines>
         <L>浸透処理区域　Q1 = 1/360 ・ ( f1 ・ r - Ir ) ・ A1　（f1 ・ r ≤ Ir のとき Q1 = 0）</L>
         <L>無処理区域　　Q2 = 1/360 ・ f2 ・ r ・ A2</L>
-        <L>調整池への流入量　Qi = Q1 + Q2</L>
+        {byZone
+          ? <L>流入先の区域ごとの流出量 = Q1 + Q2　（オンサイト貯留施設の放流量は 2.{onsiteSection(exact)} による）</L>
+          : <L>調整池への流入量　Qi = Q1 + Q2</L>}
         <L>浸透施設の空隙にたまる量は見込まない。余水吐の設計流量にも浸透施設の効果は見込まない。</L>
       </Lines>
 
-      <Text style={styles.clause}>4) 流出抑制効果</Text>
-      <View style={styles.table}>
-        <View style={styles.row}>
-          <Text style={[styles.cItem, styles.hCell]}>項目</Text>
-          <Text style={[styles.cUnit, styles.hCell]}>単位</Text>
-          <Text style={[styles.cValue, styles.hCell]}>浸透施設なし</Text>
-          <Text style={[styles.cValue, styles.hCell, { borderRightWidth: 0 }]}>浸透施設あり</Text>
-        </View>
-        {[
-          ['最大流入量', 'm³/s', f3(r.peakFlowM3s), f3(exact.peakInflowM3s)],
-          ['総雨量に対する流出率', '－', f3(r.runoff), f3((runoffDepth(flows.treated) + runoffDepth(flows.untreated)) / total)],
-          ['洪水調節容量', 'm³', without.toLocaleString(), r.floodStorageM3.toLocaleString()],
-        ].map(([item, unit, a, b], i) => (
-          <View key={item} style={i === 2 ? styles.rowLast : styles.row}>
-            <Text style={styles.cItem}>{item}</Text>
-            <Text style={styles.cUnit}>{unit}</Text>
-            <Text style={styles.cValue}>{a}</Text>
-            <Text style={[styles.cValue, { borderRightWidth: 0 }]}>{b}</Text>
-          </View>
-        ))}
+      <Text style={styles.clause}>4) 流出抑制効果{byZone ? '（オンサイト貯留施設を見込む前）' : ''}</Text>
+      <EffectTable name="浸透施設" rows={[
+        ['最大流入量', 'm³/s', f3(r.peakFlowM3s), f3(Math.max(...exact.flows))],
+        ['総雨量に対する流出率', '－', f3(r.runoff), f3(runoffDepth(exact.flows) / total)],
+        ['洪水調節容量', 'm³', without.toLocaleString(), withInf.toLocaleString()],
+      ]} />
+    </Page>
+  )
+}
+
+function Grid({ heads, rows }: { heads: string[]; rows: string[][] }) {
+  const last = heads.length - 1
+  return (
+    <View style={styles.table}>
+      <View style={styles.row}>
+        {heads.map((t, i) => <Text key={t} style={[i < last ? styles.nHead : styles.nHeadLast, { fontSize: 8, fontWeight: 'bold' }]}>{t}</Text>)}
       </View>
+      {rows.map((cells, k) => (
+        <View key={k} style={k === rows.length - 1 ? styles.rowLast : styles.row}>
+          {cells.map((c, i) => <Text key={i} style={[i < last ? styles.nCell : styles.nCellLast, { fontSize: 8, paddingVertical: 2 }, i === 0 ? { textAlign: 'left' } : {}]}>{c}</Text>)}
+        </View>
+      ))}
+    </View>
+  )
+}
+
+// 施設の有無による比較。rows: 項目・単位・なし・あり
+function EffectTable({ name, rows }: { name: string; rows: string[][] }) {
+  return (
+    <View style={styles.table}>
+      <View style={styles.row}>
+        <Text style={[styles.cItem, styles.hCell]}>項目</Text>
+        <Text style={[styles.cUnit, styles.hCell]}>単位</Text>
+        <Text style={[styles.cValue, styles.hCell]}>{name}なし</Text>
+        <Text style={[styles.cValue, styles.hCell, { borderRightWidth: 0 }]}>{name}あり</Text>
+      </View>
+      {rows.map(([item, unit, a, b], i) => (
+        <View key={item} style={i === rows.length - 1 ? styles.rowLast : styles.row}>
+          <Text style={styles.cItem}>{item}</Text>
+          <Text style={styles.cUnit}>{unit}</Text>
+          <Text style={styles.cValue}>{a}</Text>
+          <Text style={[styles.cValue, { borderRightWidth: 0 }]}>{b}</Text>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+// オンサイト貯留施設（施設の条件・貯留追跡計算の結果・調整池への効果）
+export function OnsitePage({ general, exact, pageNo, appendixPage }: {
+  general: GeneralDesign; exact: ExactResult; pageNo: number; appendixPage: number
+}) {
+  if (!exact.onsite) return null
+  const { design: o, peakInflowWithoutM3s, floodStorageWithoutM3: without } = exact.onsite
+  const { result: r } = general
+  const inf = exact.infiltration?.zones.find((z) => z.onsite)?.design
+  const xMax = 2880
+  const pts = o.routing.rows.filter((x) => x.t <= xMax)
+  return (
+    <Page size="A4" style={styles.page}>
+      <PageChrome pageNo={pageNo} />
+      <Text style={styles.sectionTitle}>2.{onsiteSection(exact)} オンサイト貯留施設</Text>
+
+      <Text style={styles.clause}>1) 施設の条件</Text>
+      <View style={styles.table}>
+        <ItemHeader />
+        <ItemRow item="集水面積 A" unit="ha" value={f3(o.areaHa)} note={`流域面積の ${f1((o.areaHa / r.basinAreaHa) * 100)} %`} />
+        <ItemRow item="流出率 f" unit="－" value={f3(o.runoff)}
+          note={inf ? `浸透施設を併用（Ir = ${f2(inf.intensityMmhr)} mm/hr）` : ''} />
+        <ItemRow item="貯留面積 S" unit="m²" value={fi(o.storageAreaM2)} />
+        <ItemRow item="最大貯留水深（地盤面から）" unit="m" value={f2(o.maxDepthM)} note={`貯留可能容量 ${Math.floor(o.capacityM3 + 1e-6).toLocaleString()} m³`} />
+        <ItemRow item="側溝の深さ hg" unit="m" value={f2(o.gutterDepthM)} note="側溝の底をオリフィス敷高とする" />
+        <ItemRow item="施設の許容放流量" unit="m³/s" value={f3(o.allowableM3s)} note={o.allowableAuto ? '調整池と同じ比流量' : '入力値'} last />
+      </View>
+
+      <Text style={styles.clause}>2) 貯留追跡計算（厳密計算法）</Text>
+      <Lines>
+        <L>dV / dt = Qi - Qo　　V(H) = S ・ ( H - hg )　（H: 側溝の底からの水深。H ≤ hg のとき V = 0）</L>
+        <L>Qo(H) は調整池のオリフィスと同じ式による（C = {f2(o.orifice.coeff)}）。側溝にたまる量は見込まない。</L>
+        <L>満水後は、あふれた分を放流量に加えて調整池に流入させる。計算過程は付表（{appendixPage} ページ）に示す。</L>
+      </Lines>
+      <View style={styles.table}>
+        <ItemHeader />
+        <ItemRow item="最大流入量" unit="m³/s" value={f3(o.peakInflowM3s)} />
+        <ItemRow item="オリフィス寸法 b × d" unit="m" value={`${f3(o.orifice.widthM)} × ${f3(o.orifice.heightM)}`} note={o.autoSized ? '自動設定' : '入力値'} />
+        <ItemRow item="オリフィスからの最大放流量" unit="m³/s" value={f3(o.routing.maxOutflowM3s)} />
+        <ItemRow item="満水後の最大越流量" unit="m³/s" value={o.routing.maxOverflowM3s > 0 ? f3(o.routing.maxOverflowM3s) : '－'} note={o.routing.maxOverflowM3s > 0 ? '' : '越流なし'} />
+        <ItemRow item="最大貯留量" unit="m³" value={o.storageM3.toLocaleString()} />
+        <ItemRow item="最大水深（地盤面から）" unit="m" value={f3(o.depthM)} />
+        <ItemRow item="降雨終了後の排水時間" unit="hr" value={o.drainMin === null ? '－' : f1(o.drainMin / 60)} note={o.drainMin === null ? '計算期間内に終わらない' : ''} last />
+      </View>
+      <XYChart
+        height={165} xMax={xMax} xStep={360} xLabel="時刻 t (min)" yLabel="流量 (m³/s)" yFmt={(v) => v.toFixed(2)}
+        series={[
+          { label: '流入量', points: pts.map((x) => ({ x: x.t, y: x.inflowM3s })) },
+          { label: '放流量', points: pts.map((x) => ({ x: x.t, y: x.outflowM3s })), dashed: true },
+        ]}
+        legendPos="tr"
+      />
+
+      <Text style={styles.clause}>3) 調整池への効果</Text>
+      <EffectTable name="オンサイト" rows={[
+        ['調整池への最大流入量', 'm³/s', f3(peakInflowWithoutM3s), f3(exact.peakInflowM3s)],
+        ['洪水調節容量', 'm³', without.toLocaleString(), r.floodStorageM3.toLocaleString()],
+      ]} />
+      <Lines>
+        <L>参考: 手引 第11条(1) の差し引きによる値 = {without.toLocaleString()} - {o.storageM3.toLocaleString()} = {Math.max(0, without - o.storageM3).toLocaleString()} (m³)</L>
+      </Lines>
     </Page>
   )
 }
@@ -236,17 +351,51 @@ export function ExactDischargeSection({ exact, allowableDischargeM3s, waterDepth
 
 const ROWS_PER_COLUMN = 46
 
-// 付表に載せる行（流入が終わる時刻まで）
-const tableRows = (exact: ExactResult) => exact.routing.rows.slice(1, exact.rain.length + 2)
+interface TableSource {
+  title: string
+  rows: RoutingRow[]
+  extra: { head: string; values: number[] }[]     // 降雨時間ごとの流量（流入の内訳）
+}
+
+// 付表の内容。流入が終わる時刻までの値を載せる
+function tableSources(exact: ExactResult): TableSource[] {
+  const n = exact.rain.length + 1
+  const split = (onsite: boolean) => {
+    const z = exact.infiltration?.zones.find((x) => x.onsite === onsite)
+    return z ? [{ head: '処理 Q1', values: z.flows.treated }, { head: '無処理Q2', values: z.flows.untreated }] : []
+  }
+  const pond = { title: '付表 貯留追跡計算結果', rows: exact.routing.rows.slice(1, n + 1), extra: split(false) }
+  if (!exact.onsite) return [pond]
+  const onsiteRows = exact.onsite.design.routing.rows.slice(1, n + 1)
+  return [
+    { ...pond, extra: [{ head: '直接流入', values: exact.onsite.directFlows }, { head: 'ｵﾝｻｲﾄ', values: onsiteRows.map((r) => r.outflowM3s) }] },
+    { title: '付表2 オンサイト貯留施設の貯留追跡計算結果', rows: onsiteRows, extra: split(true) },
+  ]
+}
+
+const pagesOf = (s: TableSource) => Math.ceil(s.rows.length / (ROWS_PER_COLUMN * 2))
+
+// オンサイト貯留施設の付表が、付表の先頭から何ページ目に始まるか
+export const onsiteTableOffset = (exact: ExactResult) => pagesOf(tableSources(exact)[0])
 
 // 付表 貯留追跡計算の数値表（1ページ2段組）
 export function ExactTablePages({ exact, firstPage }: { exact: ExactResult; firstPage: number }) {
-  const rows = tableRows(exact)
+  const [pond, onsite] = tableSources(exact)
+  return (
+    <>
+      <TablePages source={pond} firstPage={firstPage} />
+      {onsite && <TablePages source={onsite} firstPage={firstPage + pagesOf(pond)} />}
+    </>
+  )
+}
+
+function TablePages({ source, firstPage }: { source: TableSource; firstPage: number }) {
+  const { title, rows, extra } = source
   const chunk = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, (i + 1) * n))
-  const zones = exact.infiltration?.flows
-  const cell = { fontSize: 7, paddingVertical: 0.2, ...(zones ? { paddingHorizontal: 2 } : {}) }
+  const wide = extra.length > 0
+  const cell = { fontSize: 7, paddingVertical: 0.2, ...(wide ? { paddingHorizontal: 2 } : {}) }
   const heads = [
-    '時刻 t\n(min)', '降雨 r\n(mm/hr)', ...(zones ? ['処理 Q1\n(m³/s)', '無処理Q2\n(m³/s)'] : []),
+    '時刻 t\n(min)', '降雨 r\n(mm/hr)', ...extra.map((e) => `${e.head}\n(m³/s)`),
     '流入 Qi\n(m³/s)', '放流 Qo\n(m³/s)', '水深 H\n(m)', '貯留量 V\n(m³)',
   ]
   const last = heads.length - 1
@@ -255,20 +404,20 @@ export function ExactTablePages({ exact, firstPage }: { exact: ExactResult; firs
       {chunk(rows, ROWS_PER_COLUMN * 2).map((page, p) => (
         <Page key={p} size="A4" style={styles.page}>
           <PageChrome pageNo={firstPage + p} />
-          <Text style={styles.sectionTitle}>付表 貯留追跡計算結果{p > 0 ? '（続き）' : ''}</Text>
+          <Text style={styles.sectionTitle}>{title}{p > 0 ? '（続き）' : ''}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
             {chunk(page, ROWS_PER_COLUMN).map((col, c) => (
               <View key={c} style={[styles.table, { width: 241, marginRight: c === 0 ? 8 : 0 }]}>
                 <View style={styles.row}>
                   {heads.map((t, i) => (
-                    <Text key={t} style={[i < last ? styles.nHead : styles.nHeadLast, { fontSize: zones ? 6 : 7, fontWeight: 'bold', ...(zones ? { paddingHorizontal: 0 } : {}) }]}>{t}</Text>
+                    <Text key={t} style={[i < last ? styles.nHead : styles.nHeadLast, { fontSize: wide ? 6 : 7, fontWeight: 'bold', ...(wide ? { paddingHorizontal: 0 } : {}) }]}>{t}</Text>
                   ))}
                 </View>
                 {col.map((r, i) => (
                   <View key={r.t} style={i === col.length - 1 ? styles.rowLast : styles.row}>
                     {[
                       fi(r.t), f2(r.rainMmhr),
-                      ...(zones ? [f3(zones.treated[p * ROWS_PER_COLUMN * 2 + c * ROWS_PER_COLUMN + i] ?? 0), f3(zones.untreated[p * ROWS_PER_COLUMN * 2 + c * ROWS_PER_COLUMN + i] ?? 0)] : []),
+                      ...extra.map((e) => f3(e.values[(p * 2 + c) * ROWS_PER_COLUMN + i] ?? 0)),
                       f3(r.inflowM3s), f3(r.outflowM3s), f3(r.depthM), f1(r.volumeM3),
                     ].map((v, j) => (
                       <Text key={j} style={[j < last ? styles.nCell : styles.nCellLast, cell]}>{v}</Text>

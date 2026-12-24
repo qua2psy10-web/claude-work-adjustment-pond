@@ -13,6 +13,7 @@ export interface Facility {
   safety: number        // 安全率 α（0 = 標準値）
   unitM3h: number       // その他: 単位設計浸透量を直接入力
   quantity: number
+  onsite: boolean       // オンサイト貯留施設の集水区域に置く
 }
 
 export interface InfiltrationInput {
@@ -34,7 +35,7 @@ export const CLOGGING_FACTOR = 0.9
 export const GROUNDWATER_FACTOR = { near: 0.9, far: 1.0 }
 
 export const newFacility = (type: FacilityType): Facility => ({
-  type, quantity: 0, safety: 0, unitM3h: 0,
+  type, quantity: 0, safety: 0, unitM3h: 0, onsite: false,
   widthM: type === 'trench' ? 0.6 : 0.7,
   headM: type === 'pavement' ? 0.3 : 0.7,
 })
@@ -80,14 +81,14 @@ interface Surface { key: string; label: string; runoff: number }
 
 // runoffFactor: 合成流出係数の上限を適用したときの補正率（両区域の流出率に乗じる）
 export function calcInfiltration(
-  input: InfiltrationInput, surfaces: Surface[], areas: number[], runoffFactor: number,
+  input: InfiltrationInput, surfaces: Surface[], areas: number[], runoffFactor: number, zone = '',
 ): { result: InfiltrationResult | null; error: string | null; warnings: string[] } {
   const none = { result: null, error: null, warnings: [] as string[] }
   if (!input.enabled) return none
 
   const treated = surfaces.map((s) => input.treated[s.key] ?? 0)
   const over = surfaces.find((_, i) => treated[i] > areas[i] + 1e-9)
-  if (over) return { ...none, error: `浸透処理面積（${over.label}）が${over.label}の面積を超えています。` }
+  if (over) return { ...none, error: `${zone}浸透処理面積（${over.label}）が${zone}${over.label}の面積を超えています。` }
 
   const groundwaterFactor = input.groundwaterNear ? GROUNDWATER_FACTOR.near : GROUNDWATER_FACTOR.far
   const facilities = input.facilities.filter((f) => f.quantity > 0).map((facility): FacilityResult => {
@@ -109,7 +110,7 @@ export function calcInfiltration(
       || (f.facility.type !== 'pavement' && f.facility.widthM <= 0))) && '浸透施設の幅または設計水頭',
   ].filter(Boolean)
   if (missing.length > 0) {
-    return { ...none, warnings: [`${missing.join('、')}が未入力のため、浸透施設の効果を見込んでいません。`] }
+    return { ...none, warnings: [`${zone}${missing.join('、')}が未入力のため、浸透施設の効果を見込んでいません。`] }
   }
 
   const warnings = [

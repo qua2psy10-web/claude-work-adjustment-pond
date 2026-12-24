@@ -5,6 +5,7 @@ import { prefectureStandards } from '../../standards/ibaraki'
 import type { StructureInput } from '../../types'
 import { calcPoolVolume } from '../structure'
 import { defaultInfiltrationInput, newFacility } from '../infiltration'
+import { defaultOnsiteInput } from '../onsite'
 
 const pond: StructureInput = {
   shape: 'trapezoidal', bottomWidthM: 20, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5, lining: 'concrete', freeboardM: 0.3,
@@ -125,12 +126,59 @@ describe('calcGeneral 千葉県の厳密計算法', () => {
     expect(over.errors.join()).toContain('超えています')
   })
 
+  it('オンサイト貯留施設を見込むと調整池の洪水調節容量が減り、余水吐・堆砂量は変わらない', () => {
+    const base = { areas, pondType: 'fill' as const, spillwayWidthM: 5 }
+    const onsite = { ...defaultOnsiteInput(), enabled: true, catchment: { impervious: 0.5 }, storageAreaM2: 3000 }
+    const a = run('chiba', 'chiba', base, { qa: 0.05 }).result!
+    const b = run('chiba', 'chiba', { ...base, onsite }, { qa: 0.05 }).result!
+    const e = b.exact!.onsite!
+    expect(e.floodStorageWithoutM3).toBe(a.floodStorageM3)
+    expect(e.peakInflowWithoutM3s).toBeCloseTo(a.exact!.peakInflowM3s, 10)
+    // 手引 第11条(1): オンサイトの貯留量を差し引いた値は安全側の評価になる
+    expect(b.floodStorageM3).toBeLessThan(a.floodStorageM3 - e.design.storageM3 * 0.9)
+    expect([b.peakFlowM3s, b.spillway, b.sedimentM3]).toEqual([a.peakFlowM3s, a.spillway, a.sedimentM3])
+    expect(b.exact!.routing.maxOutflowM3s).toBeLessThanOrEqual(0.05)
+
+    const missing = run('chiba', 'chiba', { ...base, onsite: { ...onsite, storageAreaM2: 0 } }, { qa: 0.05 }).result!
+    expect(missing.floodStorageM3).toBe(a.floodStorageM3)
+    expect(missing.warnings.join()).toContain('貯留面積が未入力')
+    expect(run('chiba', 'chiba', { ...base, onsite: { ...onsite, catchment: { impervious: 5 } } }, { qa: 0.05 }).errors.join()).toContain('オンサイト貯留施設の集水面積')
+    expect(run('chiba', 'chiba', { ...base, onsite, storageMethod: 'simplified' }, { qa: 0.05 }).result!.warnings.join())
+      .toContain('簡便式ではオンサイト')
+  })
+
+  it('全域をオンサイト貯留施設で受けて許容放流量以下になれば、調整池の洪水調節は不要になる', () => {
+    const r = run('chiba', 'chiba', {
+      areas, onsite: { ...defaultOnsiteInput(), enabled: true, catchment: areas, storageAreaM2: 15000 },
+    }, { qa: 0.05 }).result!
+    expect(r.exact!.orifice).toBeNull()
+    expect(r.floodStorageM3).toBe(0)
+  })
+
+  it('浸透施設は流入先の区域ごとに計算し、オンサイト側の施設はオンサイトを使わなければ見込まない', () => {
+    const infiltration = {
+      ...defaultInfiltrationInput(), enabled: true, treated: { impervious: 0.2 }, permeabilityMh: 0.1,
+      facilities: [{ ...newFacility('trench'), quantity: 100 }, { ...newFacility('pavement'), quantity: 3000, onsite: true }],
+    }
+    const onsite = { ...defaultOnsiteInput(), enabled: true, catchment: { impervious: 0.5 }, infiltrated: { impervious: 0.4 }, storageAreaM2: 3000 }
+    const zones = run('chiba', 'chiba', { areas, infiltration, onsite }, { qa: 0.05 }).result!.exact!.infiltration!.zones
+    expect(zones.map((z) => [z.onsite, z.design.treatedHa])).toEqual([[false, 0.2], [true, 0.4]])
+    expect(zones[1].design.untreatedHa).toBeCloseTo(0.1, 10)
+
+    const off = run('chiba', 'chiba', { areas, infiltration, onsite: { ...onsite, enabled: false } }, { qa: 0.05 }).result!
+    expect(off.exact!.infiltration!.zones).toHaveLength(1)
+    expect(off.warnings.join()).toContain('流入先をオンサイト貯留施設とした浸透施設')
+
+    const over = run('chiba', 'chiba', { areas, infiltration, onsite: { ...onsite, infiltrated: { impervious: 0.6 } } }, { qa: 0.05 })
+    expect(over.errors.join()).toContain('オンサイト貯留施設の集水区域の浸透処理面積')
+  })
+
   it('流出率の上限を適用した場合、区域別の流出率の加重平均も上限と一致する', () => {
     const r = run('chiba', 'chiba', {
       areas: { impervious: 1.9, pervious: 0.1 }, capRunoff: true,
       infiltration: { ...defaultInfiltrationInput(), enabled: true, treated: { impervious: 1 }, permeabilityMh: 0.1, facilities: [{ ...newFacility('trench'), quantity: 100 }] },
     }, { qa: 0.05 }).result!
-    const d = r.exact!.infiltration!.design
+    const d = r.exact!.infiltration!.zones[0].design
     expect((d.treatedHa * d.treatedRunoff + d.untreatedHa * d.untreatedRunoff) / 2).toBeCloseTo(0.9, 10)
   })
 

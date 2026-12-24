@@ -8,17 +8,22 @@ import type { SurfaceClass } from '../../standards/general'
 interface Props {
   value: InfiltrationInput
   surfaces: SurfaceClass[]
-  result: InfiltrationResult | null
+  onsite: boolean               // オンサイト貯留施設を見込んでいる
+  results: InfiltrationResult[] // 流入先の区域ごとの結果
   onChange: (v: InfiltrationInput) => void
 }
 
 const inputCls = 'w-full border border-gray-300 rounded px-3 py-2 text-sm'
 const cellCls = 'w-full border border-gray-300 rounded px-2 py-1 text-sm'
 
-export function InfiltrationForm({ value, surfaces, result, onChange }: Props) {
+export function InfiltrationForm({ value, surfaces, onsite, results, onChange }: Props) {
   const set = <K extends keyof InfiltrationInput>(key: K, v: InfiltrationInput[K]) => onChange({ ...value, [key]: v })
   const setFacility = (i: number, patch: Partial<Facility>) =>
     set('facilities', value.facilities.map((f, j) => (j === i ? { ...f, ...patch } : f)))
+
+  // オンサイト貯留施設を使わなくなっても、流入先を変更できるように列を残す
+  const showTarget = onsite || value.facilities.some((f) => f.onsite)
+  const total = (pick: (r: InfiltrationResult) => number) => results.reduce((s, r) => s + pick(r), 0)
 
   return (
     <div className="border border-gray-200 rounded p-4 space-y-4">
@@ -32,7 +37,7 @@ export function InfiltrationForm({ value, surfaces, result, onChange }: Props) {
           <div className="grid grid-cols-2 gap-4">
             {surfaces.map((s) => (
               <label key={s.key} className="block">
-                <span className="block text-sm font-medium text-gray-700 mb-1">浸透処理面積のうち{s.label} (ha)</span>
+                <span className="block text-sm font-medium text-gray-700 mb-1">{onsite ? '調整池へ直接流入する' : ''}浸透処理面積のうち{s.label} (ha)</span>
                 <NumberInput step={0.01} className={inputCls} value={value.treated[s.key] ?? 0}
                   onChange={(n) => set('treated', { ...value.treated, [s.key]: n })} />
               </label>
@@ -51,12 +56,15 @@ export function InfiltrationForm({ value, surfaces, result, onChange }: Props) {
               </select>
             </label>
           </div>
-          <p className="text-xs text-gray-500">浸透処理面積は、浸透施設に雨水が集まる範囲の面積です。上で入力した流域面積の内数として入力してください。</p>
+          <p className="text-xs text-gray-500">浸透処理面積は、浸透施設に雨水が集まる範囲の面積です。上で入力した流域面積の内数として入力してください。
+            {onsite && 'オンサイト貯留施設に集まる範囲は、下のオンサイト貯留施設の欄に入力します。'}
+          </p>
 
           <table className="w-full text-sm">
             <thead>
               <tr className="text-xs text-gray-600 text-left">
                 <th className="font-medium pb-1">施設</th>
+                {showTarget && <th className="font-medium pb-1">流入先</th>}
                 <th className="font-medium pb-1">幅 W (m)</th>
                 <th className="font-medium pb-1">設計水頭 H (m)</th>
                 <th className="font-medium pb-1">安全率 α</th>
@@ -69,15 +77,24 @@ export function InfiltrationForm({ value, surfaces, result, onChange }: Props) {
               {value.facilities.map((f, i) => {
                 const type = FACILITY_TYPES[f.type]
                 const name = `${i + 1}行目`
-                const computed = result?.facilities.find((r) => r.facility === f)
+                const computed = results.flatMap((r) => r.facilities).find((r) => r.facility === f)
                 return (
                   <tr key={i} className="align-middle">
                     <td className="pr-2 py-1">
                       <select aria-label={`${name} 施設`} className={cellCls} value={f.type}
-                        onChange={(e) => setFacility(i, { ...newFacility(e.target.value as FacilityType), quantity: f.quantity })}>
+                        onChange={(e) => setFacility(i, { ...newFacility(e.target.value as FacilityType), quantity: f.quantity, onsite: f.onsite })}>
                         {Object.entries(FACILITY_TYPES).map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}
                       </select>
                     </td>
+                    {showTarget && (
+                      <td className="pr-2">
+                        <select aria-label={`${name} 流入先`} className={`${cellCls} min-w-28`} value={f.onsite ? 'onsite' : 'pond'}
+                          onChange={(e) => setFacility(i, { onsite: e.target.value === 'onsite' })}>
+                          <option value="pond">調整池</option>
+                          <option value="onsite">オンサイト</option>
+                        </select>
+                      </td>
+                    )}
                     <td className="pr-2">
                       {(f.type === 'pit' || f.type === 'trench') && (
                         <NumberInput aria-label={`${name} 幅`} step={0.05} className={cellCls} value={f.widthM} onChange={(n) => setFacility(i, { widthM: n })} />
@@ -120,9 +137,9 @@ export function InfiltrationForm({ value, surfaces, result, onChange }: Props) {
             単位設計浸透量 = 目詰まり {CLOGGING_FACTOR} × 地下水位の係数 × 安全率 α × k0 × 比浸透量（手引の解説 表3-6）。
             安全率は空欄で標準値になります。施設の空隙にたまる量は見込みません。
           </p>
-          {result && (
+          {results.length > 0 && (
             <p className="text-sm text-gray-700">
-              設計浸透量 <strong>{result.designM3h.toFixed(1)} m³/h</strong>　浸透処理面積 <strong>{result.treatedHa.toFixed(3)} ha</strong>　設計浸透強度 <strong>{result.intensityMmhr.toFixed(2)} mm/h</strong>
+              設計浸透量 <strong>{total((r) => r.designM3h).toFixed(1)} m³/h</strong>　浸透処理面積 <strong>{total((r) => r.treatedHa).toFixed(3)} ha</strong>　設計浸透強度 <strong>{results.map((r) => r.intensityMmhr.toFixed(2)).join('・')} mm/h</strong>{results.length > 1 && '（調整池側・オンサイト側）'}
             </p>
           )}
         </>

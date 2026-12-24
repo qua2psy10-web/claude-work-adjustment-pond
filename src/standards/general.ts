@@ -114,7 +114,7 @@ export const GENERAL_STANDARDS: Record<string, GeneralStandard> = {
       fill: '下流側のり面は 1:2.5 以上の緩勾配とする（別途確認）',
     },
     notes: [
-      'オンサイト貯留施設による流出抑制効果は見込んでいません。',
+      '砕石空隙貯留浸透施設の貯留量と、流出抑制施設による余水吐の設計流量の低減は見込んでいません。',
     ],
   },
 }

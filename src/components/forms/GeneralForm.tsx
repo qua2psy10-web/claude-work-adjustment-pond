@@ -3,6 +3,7 @@ import { NumberInput } from '../NumberInput'
 import { DAM_TYPE_LABELS, type DamType } from '../../standards/forest'
 import { GENERAL_STANDARDS } from '../../standards/general'
 import { InfiltrationForm } from './InfiltrationForm'
+import { OnsiteForm } from './OnsiteForm'
 import type { GeneralInput, GeneralResult, StorageMethod } from '../../calc/general'
 
 interface Props {
@@ -93,12 +94,22 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
       </div>
 
       {standard.exactMethod && value.storageMethod === 'exact' && (
-        <InfiltrationForm
-          value={value.infiltration}
-          surfaces={standard.surfaces}
-          result={result?.exact?.infiltration?.design ?? null}
-          onChange={(v) => set('infiltration', v)}
-        />
+        <>
+          <InfiltrationForm
+            value={value.infiltration}
+            surfaces={standard.surfaces}
+            onsite={value.onsite.enabled}
+            results={result?.exact?.infiltration?.zones.map((z) => z.design) ?? []}
+            onChange={(v) => set('infiltration', v)}
+          />
+          <OnsiteForm
+            value={value.onsite}
+            surfaces={standard.surfaces}
+            infiltration={value.infiltration.enabled}
+            result={result?.exact?.onsite?.design ?? null}
+            onChange={(v) => set('onsite', v)}
+          />
+        </>
       )}
 
       {errors.length > 0 && (
@@ -112,8 +123,14 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
           <div>洪水調節容量: <strong>{result.floodStorageM3.toLocaleString()} m³</strong> ＋ 堆砂量: <strong>{result.sedimentM3.toLocaleString()} m³</strong> ＝ 必要貯留量: <strong>{result.requiredStorageM3.toLocaleString()} m³</strong></div>
           {result.exact?.infiltration && (
             <div>
-              浸透施設の効果: 洪水調節容量 {result.exact.infiltration.floodStorageWithoutM3.toLocaleString()} m³ → <strong>{result.floodStorageM3.toLocaleString()} m³</strong>
-              （設計浸透量 {result.exact.infiltration.design.designM3h.toFixed(1)} m³/h）
+              浸透施設の効果: 洪水調節容量 {result.exact.infiltration.floodStorageWithoutM3.toLocaleString()} m³ → <strong>{result.exact.infiltration.floodStorageWithM3.toLocaleString()} m³</strong>
+              （設計浸透量 {result.exact.infiltration.zones.reduce((s, z) => s + z.design.designM3h, 0).toFixed(1)} m³/h）
+            </div>
+          )}
+          {result.exact?.onsite && (
+            <div>
+              オンサイト貯留施設の効果: 洪水調節容量 {result.exact.onsite.floodStorageWithoutM3.toLocaleString()} m³ → <strong>{result.floodStorageM3.toLocaleString()} m³</strong>
+              （オンサイトの貯留量 {result.exact.onsite.design.storageM3.toLocaleString()} m³）
             </div>
           )}
           {result.exact?.orifice && (

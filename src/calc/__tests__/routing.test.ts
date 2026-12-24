@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { rearConcentratedRain, rectOrificeDischarge, routeStorage, sizeSquareOrifice, type RectOrifice, type StageVolume } from '../routing'
+import { hydrograph, rearConcentratedRain, rectOrificeDischarge, routeStorage, sizeSquareOrifice, type RectOrifice, type StageVolume } from '../routing'
 import { exampleVolumeAt } from './designExample'
 import { calcPeakFlow } from '../hydrology'
 import { CHIBA_RAINFALL } from '../../standards/rainfall'
@@ -10,7 +10,7 @@ function solve(region: string, areaHa: number, runoff: number, qa: number, volum
   const rain = rearConcentratedRain(coeffOf(region), 10)
   const flows = rain.map((x) => calcPeakFlow(runoff, x, areaHa))
   const route = (orifice: RectOrifice) =>
-    routeStorage({ rain, tc: 10, flows, volumeAt, orifice, endMin: 1460 })
+    routeStorage({ rain, tc: 10, inflow: hydrograph(flows, 10), volumeAt, orifice, untilPeak: true })
   const orifice = sizeSquareOrifice(route, qa, 1, 0.6)
   return { orifice, r: route(orifice) }
 }
@@ -71,7 +71,7 @@ describe('貯留追跡計算', () => {
 
   it('水量が保存される（流入量 = 放流量 + 残留量）', () => {
     const rain = rearConcentratedRain(coeffOf('chiba'), 30)
-    const r = routeStorage({ rain, tc: 30, flows: rain.map((x) => calcPeakFlow(0.8, x, 2)), volumeAt: (h) => 800 * h, orifice: { widthM: 0.2, heightM: 0.2, count: 1, coeff: 0.6 } })
+    const r = routeStorage({ rain, tc: 30, inflow: hydrograph(rain.map((x) => calcPeakFlow(0.8, x, 2)), 30), volumeAt: (h) => 800 * h, orifice: { widthM: 0.2, heightM: 0.2, count: 1, coeff: 0.6 } })
     const inflow = rain.reduce((s, x) => s + x, 0) * 0.5 * 0.8 * 2 * 10
     const out = r.rows.slice(1).reduce((s, x, i) => s + ((x.outflowM3s + r.rows[i].outflowM3s) / 2) * 1800, 0)
     expect((out + r.rows[r.rows.length - 1].volumeM3) / inflow).toBeCloseTo(1, 2)

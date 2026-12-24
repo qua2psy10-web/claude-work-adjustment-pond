@@ -3,7 +3,7 @@ import {
   calcInfiltration, defaultInfiltrationInput, infiltrationFlows, newFacility, specificInfiltration,
   type Facility, type InfiltrationInput,
 } from '../infiltration'
-import { rearConcentratedRain, routeStorage, sizeSquareOrifice, type RectOrifice, type StageVolume } from '../routing'
+import { hydrograph, rearConcentratedRain, routeStorage, sizeSquareOrifice, type RectOrifice, type StageVolume } from '../routing'
 import { exampleVolumeAt } from './designExample'
 import { GENERAL_STANDARDS } from '../../standards/general'
 import { CHIBA_RAINFALL } from '../../standards/rainfall'
@@ -14,7 +14,7 @@ const facility = (f: Partial<Facility> & Pick<Facility, 'type'>): Facility => ({
 const input = (o: Partial<InfiltrationInput>): InfiltrationInput => ({ ...defaultInfiltrationInput(), enabled: true, ...o })
 
 function solve(rain: number[], flows: number[], qa: number, volumeAt: StageVolume) {
-  const route = (orifice: RectOrifice) => routeStorage({ rain, tc: 10, flows, volumeAt, orifice, endMin: 1460 })
+  const route = (orifice: RectOrifice) => routeStorage({ rain, tc: 10, inflow: hydrograph(flows, 10), volumeAt, orifice, untilPeak: true })
   const orifice = sizeSquareOrifice(route, qa, 1, 0.6)
   return { orifice, r: route(orifice) }
 }

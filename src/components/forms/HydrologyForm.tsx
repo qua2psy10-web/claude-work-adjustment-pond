@@ -61,7 +61,7 @@ export function HydrologyForm({ value, basic, result, forest, general, onChange 
             <div className="bg-blue-50 rounded p-4">
               <ResultRow label={exact ? '最大降雨強度 r' : '降雨強度 r'} value={result.rainfallIntensityMmhr.toFixed(1)} unit="mm/hr" />
               <ResultRow label="計画流出量 Q" value={result.peakFlowM3s.toFixed(3)} unit="m³/s" />
-              {exact?.infiltration && <ResultRow label="調整池への最大流入量（浸透後）" value={exact.peakInflowM3s.toFixed(3)} unit="m³/s" />}
+              {(exact?.infiltration || exact?.onsite) && <ResultRow label="調整池への最大流入量（流出抑制後）" value={exact.peakInflowM3s.toFixed(3)} unit="m³/s" />}
               {exact && <ResultRow label="最大放流量" value={exact.routing.maxOutflowM3s.toFixed(3)} unit="m³/s" />}
               {forest && <ResultRow label="開発前ピーク流量 Q0" value={forest.result.peakBeforeM3s.toFixed(3)} unit="m³/s" />}
               {design && (

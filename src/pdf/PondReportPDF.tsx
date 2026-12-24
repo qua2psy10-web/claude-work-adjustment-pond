@@ -13,7 +13,7 @@ import type { ForestDesign } from '../calc/forest'
 import { XYChart, PondSection } from './charts'
 import { ForestBasinPage, ForestSpillwaySection } from './ForestSections'
 import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
-import { ExactCharts, ExactDischargeSection, ExactStorageBody, ExactTablePages, InfiltrationPage, orificeLabel } from './ExactSections'
+import { ExactCharts, ExactDischargeSection, ExactStorageBody, ExactTablePages, InfiltrationPage, OnsitePage, onsiteSection, onsiteTableOffset, orificeLabel } from './ExactSections'
 
 // Noto Sans JP（publicディレクトリにバンドル）で日本語フォントを登録
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
@@ -173,8 +173,9 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const noControl = hydrologyResult !== null && floodStorageM3 === 0
   // 条件が入力済みなら 2.1 流域条件のページが加わる
   const infiltration = exact?.infiltration ?? null
-  // 浸透施設を見込む場合は 2.2 浸透施設のページも加わる
-  const extra = (design ? 1 : 0) + (infiltration ? 1 : 0)
+  const onsite = exact?.onsite ?? null
+  // 浸透施設・オンサイト貯留施設を見込む場合は、それぞれの節（1ページ）が 2.1 の後に加わる
+  const extra = (design ? 1 : 0) + (infiltration ? 1 : 0) + (onsite ? 1 : 0)
   const basinTitle = fr ? '2.1 流域条件及び許容放流量' : '2.1 流域条件及び設計堆砂量'
   const sec = (n: number) => `2.${n + extra}`
 
@@ -236,6 +237,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <View style={styles.tocRow}><Text style={styles.tocChapter}>2章 流域</Text><Text style={styles.tocPage}>2</Text></View>
         {design && <View style={styles.tocRow}><Text style={styles.tocSection}>{basinTitle}</Text><Text style={styles.tocPage}>2</Text></View>}
         {infiltration && <View style={styles.tocRow}><Text style={styles.tocSection}>2.2 浸透施設</Text><Text style={styles.tocPage}>3</Text></View>}
+        {exact && onsite && <View style={styles.tocRow}><Text style={styles.tocSection}>2.{onsiteSection(exact)} オンサイト貯留施設</Text><Text style={styles.tocPage}>{onsiteSection(exact) + 1}</Text></View>}
         <View style={styles.tocRow}><Text style={styles.tocSection}>{sec(1)} 必要調節容量</Text><Text style={styles.tocPage}>{2 + extra}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>{sec(2)} ハイドログラフ及び貯留量曲線</Text><Text style={styles.tocPage}>{3 + extra}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocChapter}>3章 貯留施設</Text><Text style={styles.tocPage}>{4 + extra}</Text></View>
@@ -245,6 +247,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         {design && <View style={styles.tocRow}><Text style={styles.tocSection}>{fr ? '4.2 余水吐及び天端高' : '4.2 余水吐、余裕高及び法面勾配'}</Text><Text style={styles.tocPage}>{5 + extra + split}</Text></View>}
         <View style={styles.tocRow}><Text style={styles.tocChapter}>5章 総括表</Text><Text style={styles.tocPage}>{6 + extra + split}</Text></View>
         {exact && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表 貯留追跡計算結果</Text><Text style={styles.tocPage}>{7 + extra + split}</Text></View>}
+        {exact && onsite && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表2 オンサイト貯留施設の貯留追跡計算結果</Text><Text style={styles.tocPage}>{7 + extra + split + onsiteTableOffset(exact)}</Text></View>}
       </Page>
 
       {/* ============ 1章 設計条件 ============ */}
@@ -279,6 +282,9 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           allowableDischargeM3s={basic.allowableDischargeM3s} pageNo={2} />
       )}
       {general && exact && infiltration && <InfiltrationPage general={general} exact={exact} pageNo={3} />}
+      {general && exact && onsite && (
+        <OnsitePage general={general} exact={exact} pageNo={onsiteSection(exact) + 1} appendixPage={7 + extra + split + onsiteTableOffset(exact)} />
+      )}
       <Page size="A4" style={styles.page}>
         <PageChrome pageNo={2 + extra} />
         {!design && <Text style={styles.chapterTitle}>2章 流域</Text>}
@@ -614,11 +620,17 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           <ItemRow item="洪水到達時間" unit="min" value={f1(hydrologyInput.concentrationTimeMin)} />
           <ItemRow item="許容放流量 Qa" unit="m³/s" value={f3(basic.allowableDischargeM3s)} note={fr ? `${fr.allowableBasis}による` : ''} />
           <ItemRow item="計画流出量 Q" unit="m³/s" value={hydrologyResult ? f3(hydrologyResult.peakFlowM3s) : '－'} />
-          {exact && infiltration && (
-            <>
-              <ItemRow item="設計浸透量" unit="m³/h" value={f1(infiltration.design.designM3h)} note={`設計浸透強度 ${f2(infiltration.design.intensityMmhr)} mm/hr`} />
-              <ItemRow item="調整池への最大流入量" unit="m³/s" value={f3(exact.peakInflowM3s)} note="浸透施設の効果を見込む" />
-            </>
+          {infiltration && (
+            <ItemRow item="設計浸透量" unit="m³/h" value={f1(infiltration.zones.reduce((s, z) => s + z.design.designM3h, 0))}
+              note={`設計浸透強度 ${infiltration.zones.map((z) => f2(z.design.intensityMmhr)).join('・')} mm/hr`} />
+          )}
+          {onsite && (
+            <ItemRow item="オンサイト貯留施設の貯留量" unit="m³" value={onsite.design.storageM3.toLocaleString()}
+              note={`水深 ${f3(onsite.design.depthM)} m　放流量 ${f3(onsite.design.routing.maxOutflowM3s)} m³/s`} />
+          )}
+          {exact && (infiltration || onsite) && (
+            <ItemRow item="調整池への最大流入量" unit="m³/s" value={f3(exact.peakInflowM3s)}
+              note={`${[infiltration && '浸透施設', onsite && 'オンサイト貯留'].filter(Boolean).join('・')}の効果を見込む`} />
           )}
           <ItemRow item={exact ? '最高水位となる時刻' : '臨界継続時間'} unit="min" value={hydrologyResult ? String(hydrologyResult.criticalDurationMin) : '－'} />
           <ItemRow item="必要貯留量 V（堆砂量を含む）" unit="m³" value={hydrologyResult ? fi(hydrologyResult.requiredStorageM3) : '－'} />
