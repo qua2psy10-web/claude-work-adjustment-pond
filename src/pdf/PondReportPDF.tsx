@@ -5,13 +5,14 @@ import type { AppState, HydrologyResult } from '../types'
 import type { StructureCalcResult } from '../calc/structure'
 import type { DischargeCalcResult } from '../calc/discharge'
 import { prefectureStandards } from '../standards/ibaraki'
-import {
-  calcRainfallIntensity, calcPeakFlow, storageAt, MAX_DURATION_MIN, UNCONVERGED_WARNING,
-} from '../calc/hydrology'
-import { FOREST_STANDARDS } from '../standards/forest'
+import { calcRainfallIntensity, calcPeakFlow, storageAt } from '../calc/hydrology'
+import { DAM_TYPE_LABELS, FOREST_STANDARDS } from '../standards/forest'
+import { GENERAL_STANDARDS } from '../standards/general'
+import { CHECK_LABELS, type GeneralDesign } from '../calc/general'
 import type { ForestDesign } from '../calc/forest'
 import { XYChart, PondSection } from './charts'
 import { ForestBasinPage, ForestSpillwaySection } from './ForestSections'
+import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
 
 // Noto Sans JP（publicディレクトリにバンドル）で日本語フォントを登録
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
@@ -89,20 +90,10 @@ export const styles = StyleSheet.create({
 interface Props {
   state: AppState
   forest?: ForestDesign | null
+  general?: GeneralDesign | null
   hydrologyResult: HydrologyResult | null
   structureResult: StructureCalcResult | null
   dischargeResult: DischargeCalcResult | null
-}
-
-const LAND_USE_LABELS: Record<string, string> = {
-  residential_high: '住宅地（高密度）',
-  residential_low:  '住宅地（低密度）',
-  commercial:       '商業・業務地',
-  industrial:       '工業地',
-  paddy:            '水田',
-  upland:           '畑地',
-  forest:           '山地・森林',
-  road:             '道路',
 }
 
 // 本文ページ共通の枠・ページ番号
@@ -153,16 +144,19 @@ const f2 = (n: number) => n.toFixed(2)
 const f3 = (n: number) => n.toFixed(3)
 const fi = (n: number) => Math.round(n).toLocaleString()
 
-export function PondReportPDF({ state, forest, hydrologyResult, structureResult, dischargeResult }: Props) {
+export function PondReportPDF({ state, forest, general, hydrologyResult, structureResult, dischargeResult }: Props) {
   const { basic, hydrologyInput, structureInput, dischargeInput } = state
   const standard = prefectureStandards[basic.prefecture]
   const prefectureName = standard?.name ?? basic.prefecture
   const isForest = basic.basis === 'forest'
   const fr = forest?.result
+  const gr = general?.result
+  const design = fr ?? gr
+  const generalStandard = GENERAL_STANDARDS[basic.prefecture]
   const forestStandard = FOREST_STANDARDS[basic.prefecture]
   const region = standard?.rainfall.regions[basic.rainfallRegion]
   const coeff = region?.coefficients[basic.returnPeriodYears]
-  const runoffC = isForest ? fr?.designRunoff ?? 0 : standard?.runoffCoefficients[basic.landUse] ?? 0
+  const runoffC = fr?.designRunoff ?? gr?.runoff ?? 0
   const basisTitle = isForest ? '林地開発許可（森林法）' : '防災調整池（恒久施設）'
   const formula = 'r = a / (t^n + b)'
   const intensityAt = (t: number) => (coeff ? calcRainfallIntensity(t, coeff) : 0)
@@ -172,11 +166,12 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
     : 0
   // 最大となる継続時間が表・グラフに収まるよう範囲を決める
   const tMax = hydrologyResult && hydrologyResult.criticalDurationMin > 360 ? 1440 : 360
-  // 洪水調節容量（林地開発では堆砂量を除く値）
-  const floodStorageM3 = fr ? fr.floodStorageM3 : hydrologyResult?.requiredStorageM3 ?? 0
+  // 洪水調節容量（堆砂量を除く値）
+  const floodStorageM3 = design?.floodStorageM3 ?? 0
   const noControl = hydrologyResult !== null && floodStorageM3 === 0
-  // 林地開発では 2.1 流域条件のページが加わる
-  const extra = fr ? 1 : 0
+  // 条件が入力済みなら 2.1 流域条件のページが加わる
+  const extra = design ? 1 : 0
+  const basinTitle = fr ? '2.1 流域条件及び許容放流量' : '2.1 流域条件及び設計堆砂量'
   const sec = (n: number) => `2.${n + extra}`
 
   // 必要調節容量の計算過程表（20分刻み）
@@ -206,6 +201,11 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
     : 'オリフィス＋越流堰'
   const hasOrifice = dischargeInput.type === 'orifice' || dischargeInput.type === 'both'
   const hasWeir = dischargeInput.type === 'weir' || dischargeInput.type === 'both'
+  // 両方の放流設備を計算すると 4.1 が長くなるため、4.2 を次のページに分ける
+  const split = design && hasOrifice && hasWeir ? 1 : 0
+  const structureSection = forest
+    ? <ForestSpillwaySection forest={forest} freeboardM={structureInput.freeboardM} />
+    : general ? <GeneralStructureSection general={general} /> : null
   const orificeArea = Math.PI * Math.pow(dischargeInput.orificeDiameterM / 2, 2)
   const weirHead = structureInput.waterDepthM * 0.1
 
@@ -229,15 +229,15 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
         <View style={styles.tocRow}><Text style={styles.tocSection}>1.1 名称及び年確率</Text><Text style={styles.tocPage}>1</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>1.2 基本条件</Text><Text style={styles.tocPage}>1</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocChapter}>2章 流域</Text><Text style={styles.tocPage}>2</Text></View>
-        {fr && <View style={styles.tocRow}><Text style={styles.tocSection}>2.1 流域条件及び許容放流量</Text><Text style={styles.tocPage}>2</Text></View>}
-        <View style={styles.tocRow}><Text style={styles.tocSection}>{sec(1)} {fr ? '必要調節容量' : '流域条件及び必要調節容量'}</Text><Text style={styles.tocPage}>{2 + extra}</Text></View>
+        {design && <View style={styles.tocRow}><Text style={styles.tocSection}>{basinTitle}</Text><Text style={styles.tocPage}>2</Text></View>}
+        <View style={styles.tocRow}><Text style={styles.tocSection}>{sec(1)} 必要調節容量</Text><Text style={styles.tocPage}>{2 + extra}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>{sec(2)} ハイドログラフ及び貯留量曲線</Text><Text style={styles.tocPage}>{3 + extra}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocChapter}>3章 貯留施設</Text><Text style={styles.tocPage}>{4 + extra}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>3.1 貯留施設の容量</Text><Text style={styles.tocPage}>{4 + extra}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocChapter}>4章 放流施設</Text><Text style={styles.tocPage}>{5 + extra}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>4.1 放流量計算</Text><Text style={styles.tocPage}>{5 + extra}</Text></View>
-        {fr && <View style={styles.tocRow}><Text style={styles.tocSection}>4.2 余水吐及び天端高</Text><Text style={styles.tocPage}>6</Text></View>}
-        <View style={styles.tocRow}><Text style={styles.tocChapter}>5章 総括表</Text><Text style={styles.tocPage}>{6 + extra}</Text></View>
+        {design && <View style={styles.tocRow}><Text style={styles.tocSection}>{fr ? '4.2 余水吐及び天端高' : '4.2 余水吐、余裕高及び法面勾配'}</Text><Text style={styles.tocPage}>{5 + extra + split}</Text></View>}
+        <View style={styles.tocRow}><Text style={styles.tocChapter}>5章 総括表</Text><Text style={styles.tocPage}>{6 + extra + split}</Text></View>
       </Page>
 
       {/* ============ 1章 設計条件 ============ */}
@@ -247,7 +247,7 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
 
         <Text style={styles.sectionTitle}>1.1 名称及び年確率</Text>
         <View style={styles.table}>
-          <KVRow label="適用基準" value={`${basisTitle}　${isForest ? forestStandard.title : `${prefectureName}基準`}`} />
+          <KVRow label="適用基準" value={`${basisTitle}　${isForest ? forestStandard.title : generalStandard.title}`} />
           <KVRow label="年確率" value={`1/${basic.returnPeriodYears}年`} last />
         </View>
 
@@ -256,7 +256,7 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
           <KVRow label="案件名" value={basic.projectName || '未入力'} />
           <KVRow label="都道府県" value={prefectureName} />
           <KVRow label="流域面積 A (ha)" value={f3(basic.basinAreaHa)} />
-          {!isForest && <KVRow label="土地利用区分" value={LAND_USE_LABELS[basic.landUse] ?? basic.landUse} />}
+          {general && <KVRow label="調整池の形式" value={DAM_TYPE_LABELS[general.input.pondType]} />}
           <KVRow label="降雨強度式の地域" value={region?.name ?? '－'} />
           <KVRow label="流出係数 f" value={f3(runoffC)} />
           <KVRow label="許容放流量 Qa (m³/s)" value={f3(basic.allowableDischargeM3s)} />
@@ -266,10 +266,14 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
 
       {/* ============ 2章 流域 ============ */}
       {forest && <ForestBasinPage forest={forest} notes={forestStandard.notes} pageNo={2} />}
+      {general && (
+        <GeneralBasinPage general={general} standard={generalStandard}
+          allowableDischargeM3s={basic.allowableDischargeM3s} pageNo={2} />
+      )}
       <Page size="A4" style={styles.page}>
         <PageChrome pageNo={2 + extra} />
-        {!fr && <Text style={styles.chapterTitle}>2章 流域</Text>}
-        <Text style={styles.sectionTitle}>{sec(1)} {fr ? '必要調節容量' : '流域条件及び必要調節容量'}</Text>
+        {!design && <Text style={styles.chapterTitle}>2章 流域</Text>}
+        <Text style={styles.sectionTitle}>{sec(1)} 必要調節容量</Text>
 
         <View style={styles.table}>
           <KVRow label="降雨強度式名称" value={region ? `${region.name}（${standard.rainfall.source}）` : '－'} />
@@ -339,17 +343,16 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
                 : `最大貯留量となる継続時間 t = ${hydrologyResult.criticalDurationMin} (min)`}
             </Text>
             <Text style={styles.calcLine}>
-              ∴ {fr ? '洪水調節容量 Vf' : '必要調節容量 V'} = {fi(floodStorageM3)} (m³)
+              ∴ 洪水調節容量 Vf = {fi(floodStorageM3)} (m³)
             </Text>
-            {!fr && !noControl && hydrologyResult.criticalDurationMin >= MAX_DURATION_MIN && (
-              <Text style={styles.calcLine}>※ {UNCONVERGED_WARNING}</Text>
-            )}
-            {fr && forest && (
+            {design && (
               <>
                 <Text style={styles.calcLine}>
-                  設計堆砂量 Vs = {f3(fr.sedimentAreaHa)} (ha) × {forest.input.sedimentRate} (m³/ha/年) × {forest.input.sedimentYears} (年) = {fi(fr.sedimentM3)} (m³)
+                  設計堆砂量 Vs = {fr && forest
+                    ? `${f3(fr.sedimentAreaHa)} (ha) × ${forest.input.sedimentRate} (m³/ha/年) × ${forest.input.sedimentYears} (年) = `
+                    : ''}{fi(design.sedimentM3)} (m³){fr ? '' : '　（2.1 による）'}
                 </Text>
-                <Text style={styles.calcLine}>∴ 必要貯留量 V = Vf + Vs = {fi(fr.requiredStorageM3)} (m³)</Text>
+                <Text style={styles.calcLine}>∴ 必要貯留量 V = Vf + Vs = {fi(design.requiredStorageM3)} (m³)</Text>
               </>
             )}
           </View>
@@ -403,8 +406,7 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
             />
             {hydrologyResult && !noControl && (
               <Text style={[styles.calcLine, { marginLeft: 14 }]}>
-                貯留量 V(t) は継続時間 t = {hydrologyResult.criticalDurationMin} (min) で最大となり、
-                {fr ? '洪水調節容量 Vf' : '必要調節容量 V'} = {fi(floodStorageM3)} (m³) を得る。
+                貯留量 V(t) は継続時間 t = {hydrologyResult.criticalDurationMin} (min) で最大となり、{`洪水調節容量 Vf = ${fi(floodStorageM3)} (m³) を得る。`}
               </Text>
             )}
           </>
@@ -471,7 +473,7 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
             <Text style={styles.clause}>4) 容量の判定</Text>
             <View style={styles.table}>
               <ItemHeader />
-              <ItemRow item={fr ? '必要貯留量 V（堆砂量を含む）' : '必要調節容量 V'} unit="m³" value={hydrologyResult ? fi(hydrologyResult.requiredStorageM3) : '－'} />
+              <ItemRow item="必要貯留量 V（堆砂量を含む）" unit="m³" value={hydrologyResult ? fi(hydrologyResult.requiredStorageM3) : '－'} />
               <ItemRow item="貯留容量 V'" unit="m³" value={fi(structureResult.actualVolumeM3)} />
               <ItemRow
                 item="容量の判定"
@@ -486,7 +488,7 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
             <View style={styles.calcBlock}>
               <Text style={styles.calcLine}>
                 {structureResult.isCapacityOk
-                  ? `∴ 貯留容量は${fr ? '必要貯留量' : '必要調節容量'}を満足する。`
+                  ? '∴ 貯留容量は必要貯留量を満足する。'
                   : '∴ 貯留容量が不足している。池形状の見直しが必要である。'}
               </Text>
             </View>
@@ -568,12 +570,18 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
         ) : (
           <Text style={styles.clause}>※ 放流設備設計未完了</Text>
         )}
-        {forest && <ForestSpillwaySection forest={forest} freeboardM={structureInput.freeboardM} />}
+        {!split && structureSection}
       </Page>
+      {split > 0 && (
+        <Page size="A4" style={styles.page}>
+          <PageChrome pageNo={6 + extra} />
+          {structureSection}
+        </Page>
+      )}
 
       {/* ============ 5章 総括表 ============ */}
       <Page size="A4" style={styles.page}>
-        <PageChrome pageNo={6 + extra} />
+        <PageChrome pageNo={6 + extra + split} />
         <Text style={styles.chapterTitle}>5章 総括表</Text>
         <Text style={styles.sectionTitle}>5.1 {basic.projectName || '（案件名未入力）'}</Text>
 
@@ -582,13 +590,13 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
           <ItemRow item="流出域面積 A" unit="ha" value={f3(basic.basinAreaHa)} />
           <ItemRow item="降雨強度式" unit="－" value="r=a/(t^n+b)" note={coeff ? `a=${coeff.a.toFixed(1)} b=${coeff.b.toFixed(1)} n=${coeff.n.toFixed(4)}` : ''} />
           <ItemRow item="計画降雨超過確率" unit="年" value={String(basic.returnPeriodYears)} />
-          <ItemRow item="流出率 f" unit="－" value={f3(runoffC)} note={isForest ? '開発中・開発後の大きい値' : LAND_USE_LABELS[basic.landUse] ?? ''} />
+          <ItemRow item="流出率 f" unit="－" value={f3(runoffC)} note={isForest ? '開発中・開発後の大きい値' : '面積による加重平均'} />
           <ItemRow item="洪水到達時間" unit="min" value={f1(hydrologyInput.concentrationTimeMin)} />
           <ItemRow item="許容放流量 Qa" unit="m³/s" value={f3(basic.allowableDischargeM3s)} note={fr ? `${fr.allowableBasis}による` : ''} />
           <ItemRow item="計画流出量 Q" unit="m³/s" value={hydrologyResult ? f3(hydrologyResult.peakFlowM3s) : '－'} />
           <ItemRow item="臨界継続時間" unit="min" value={hydrologyResult ? String(hydrologyResult.criticalDurationMin) : '－'} />
-          <ItemRow item={fr ? '必要貯留量 V（堆砂量を含む）' : '必要調節容量 V'} unit="m³" value={hydrologyResult ? fi(hydrologyResult.requiredStorageM3) : '－'} />
-          {fr && <ItemRow item="　うち設計堆砂量 Vs" unit="m³" value={fi(fr.sedimentM3)} />}
+          <ItemRow item="必要貯留量 V（堆砂量を含む）" unit="m³" value={hydrologyResult ? fi(hydrologyResult.requiredStorageM3) : '－'} />
+          {design && <ItemRow item="　うち設計堆砂量 Vs" unit="m³" value={fi(design.sedimentM3)} />}
           <ItemRow item="断面形状" unit="－" value={shapeLabel} />
           <ItemRow item="池底幅 B" unit="m" value={f2(structureInput.bottomWidthM)} />
           <ItemRow item="池長 L" unit="m" value={f2(structureInput.poolLengthM)} />
@@ -600,7 +608,13 @@ export function PondReportPDF({ state, forest, hydrologyResult, structureResult,
               value={structureInput.freeboardM >= fr.requiredFreeboardM - 1e-9 ? 'OK' : 'NG'}
               note={`必要余裕高 ${f2(fr.requiredFreeboardM)} m`} />
           )}
-          {fr?.spillway && <ItemRow item="余水吐設計流量" unit="m³/s" value={f3(fr.spillway.dischargeM3s)} note={`200年確率 × ${fr.spillway.factor}`} />}
+          {general && (
+            <>
+              <ItemRow item="余裕高の判定" unit="－" value={CHECK_LABELS[general.checks.freeboard.status]} note={general.checks.freeboard.required} />
+              <ItemRow item="法面勾配の判定" unit="－" value={CHECK_LABELS[general.checks.slope.status]} note={general.checks.slope.required} />
+            </>
+          )}
+          {design?.spillway && <ItemRow item="余水吐設計流量" unit="m³/s" value={f3(design.spillway.dischargeM3s)} note={`${design.spillway.returnPeriod}年確率 × ${design.spillway.factor}`} />}
           <ItemRow item="全深" unit="m" value={structureResult ? f2(structureResult.totalDepthM) : '－'} />
           <ItemRow item="天端幅 T" unit="m" value={structureResult ? f2(structureResult.topWidthM) : '－'} />
           <ItemRow item="貯留容量 V'" unit="m³" value={structureResult ? fi(structureResult.actualVolumeM3) : '－'} />

@@ -1,0 +1,101 @@
+import type { ReactNode } from 'react'
+import { NumberInput } from '../NumberInput'
+import { DAM_TYPE_LABELS, type DamType } from '../../standards/forest'
+import { GENERAL_STANDARDS } from '../../standards/general'
+import type { GeneralInput, GeneralResult } from '../../calc/general'
+
+interface Props {
+  value: GeneralInput
+  prefecture: string
+  result: GeneralResult | null
+  errors: string[]
+  onChange: (v: GeneralInput) => void
+}
+
+const inputCls = 'w-full border border-gray-300 rounded px-3 py-2 text-sm'
+
+function Field({ label, note, children }: { label: string; note?: string; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="block text-sm font-medium text-gray-700 mb-1">{label}</span>
+      {children}
+      {note && <span className="block text-xs text-gray-500 mt-1">{note}</span>}
+    </label>
+  )
+}
+
+export function GeneralForm({ value, prefecture, result, errors, onChange }: Props) {
+  const standard = GENERAL_STANDARDS[prefecture]
+  const set = <K extends keyof GeneralInput>(key: K, v: GeneralInput[K]) => onChange({ ...value, [key]: v })
+  const developedHa = value.areas[standard.surfaces[0].key] ?? 0
+  const autoSediment = standard.sediment.find((s) => s.id === standard.autoSediment(developedHa))!
+  const sediment = standard.sediment.find((s) => s.id === value.sedimentOption) ?? autoSediment
+
+  return (
+    <div className="space-y-6 border-t border-gray-200 pt-6">
+      <div>
+        <h3 className="text-sm font-semibold text-gray-700">流域・調整池の条件</h3>
+        <p className="text-xs text-gray-500 mt-1">準拠: {standard.title}</p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        {standard.surfaces.map((s) => (
+          <Field key={s.key} label={`${s.label}の面積 (ha)`} note={`流出係数 ${s.runoff.toFixed(2)}（${s.note}）`}>
+            <NumberInput step={0.01} className={inputCls} value={value.areas[s.key] ?? 0}
+              onChange={(n) => set('areas', { ...value.areas, [s.key]: n })} />
+          </Field>
+        ))}
+        {standard.runoffCap !== null && (
+          <label className="col-span-2 flex items-center gap-2 text-sm text-gray-700">
+            <input type="checkbox" checked={value.capRunoff} onChange={(e) => set('capRunoff', e.target.checked)} />
+            合成流出係数の上限を {standard.runoffCap.toFixed(1)} とする（手引で認められた緩和）
+          </label>
+        )}
+      </div>
+
+      <div className="grid grid-cols-3 gap-4">
+        <Field label="堆砂量の区分">
+          <select value={value.sedimentOption} onChange={(e) => set('sedimentOption', e.target.value)} className={inputCls}>
+            <option value="">自動（{autoSediment.label}）</option>
+            {standard.sediment.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+        </Field>
+        {sediment.perYear && (
+          <Field label="堆砂量を見込む年数 (年)" note={`空欄の場合は ${sediment.standardYears} 年`}>
+            <NumberInput step={0.5} className={inputCls} value={value.sedimentYears} onChange={(n) => set('sedimentYears', n)} />
+          </Field>
+        )}
+        <Field label="堆砂量の対象面積 (ha)"
+          note={`空欄の場合は${standard.sedimentArea === 'first' ? `${standard.surfaces[0].label}の面積` : '流域面積の全体'}`}>
+          <NumberInput step={0.01} className={inputCls} value={value.sedimentAreaHa} onChange={(n) => set('sedimentAreaHa', n)} />
+        </Field>
+        <Field label="調整池の形式">
+          <select value={value.pondType} onChange={(e) => set('pondType', e.target.value as DamType)} className={inputCls}>
+            {Object.entries(DAM_TYPE_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </Field>
+        {value.pondType !== 'excavated' && (
+          <Field label="余水吐の越流幅 (m)">
+            <NumberInput step={0.1} className={inputCls} value={value.spillwayWidthM} onChange={(n) => set('spillwayWidthM', n)} />
+          </Field>
+        )}
+      </div>
+
+      {errors.length > 0 && (
+        <ul className="text-sm text-red-700 bg-red-50 rounded p-3 space-y-1">
+          {errors.map((e) => <li key={e}>{e}</li>)}
+        </ul>
+      )}
+      {result && (
+        <div className="text-sm bg-blue-50 rounded p-4 space-y-1">
+          <div>流域面積: <strong>{result.basinAreaHa.toFixed(3)} ha</strong>　合成流出係数: <strong>{result.runoff.toFixed(3)}</strong></div>
+          <div>洪水調節容量: <strong>{result.floodStorageM3.toLocaleString()} m³</strong> ＋ 堆砂量: <strong>{result.sedimentM3.toLocaleString()} m³</strong> ＝ 必要貯留量: <strong>{result.requiredStorageM3.toLocaleString()} m³</strong></div>
+          {result.spillway && <div>余水吐の設計流量: <strong>{result.spillway.dischargeM3s.toFixed(3)} m³/s</strong>（1/{result.spillway.returnPeriod} 年確率 × {result.spillway.factor}、越流水深 {result.spillway.headM.toFixed(2)} m）</div>}
+        </div>
+      )}
+      {[...(result?.warnings ?? []), ...standard.notes].map((w) => (
+        <p key={w} className="text-xs text-amber-800 bg-amber-50 rounded p-2">{w}</p>
+      ))}
+    </div>
+  )
+}

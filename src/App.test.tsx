@@ -38,7 +38,8 @@ describe('林地開発許可基準モード', () => {
 
 it('小数を1文字ずつ入力しても値が崩れない（0.05 が 5 にならない）', () => {
   render(<App />)
-  const input = screen.getAllByRole('spinbutton')[1] as HTMLInputElement // 許容放流量
+  const input = screen.getByLabelText(/^許容放流量/) as HTMLInputElement
+  change(screen.getByLabelText(/^開発する土地の面積/), '2')
   for (const v of ['0', '0.0', '0.05']) {
     change(input, v)
     expect(input.value).toBe(v)
@@ -46,14 +47,45 @@ it('小数を1文字ずつ入力しても値が崩れない（0.05 が 5 にな�
   fireEvent.blur(input)
   expect(input.value).toBe('0.05')
   fireEvent.click(screen.getByText(/④ 放流設備/))
-  expect(screen.getByText('0.05 m³/s')).toBeTruthy()
+  expect(screen.getAllByText('0.05 m³/s').length).toBeGreaterThan(0)
 })
 
-it('従来モードも選択した地域の公表式で計算する', () => {
-  render(<App />)
-  change(screen.getAllByRole('spinbutton')[0], '2') // 流域面積
-  change(screen.getByLabelText('降雨強度式の地域'), 'tateno')
-  fireEvent.click(screen.getByText(/② 水文計算/))
-  // 館野 1/10・30分 77.25 mm/hr: 0.65 × 77.25 × 2 / 360 = 0.279
-  expect(screen.getByText('0.279')).toBeTruthy()
+describe('従来モード', () => {
+  const period = () => (screen.getByLabelText(/^計画確率年/) as HTMLSelectElement).value
+
+  it('県の標準の流出係数・確率年・堆砂量で計算し、後続タブに反映する', () => {
+    render(<App />)
+    expect(period()).toBe('30')
+    change(screen.getByLabelText(/^開発する土地の面積/), '2')
+    change(screen.getByLabelText(/^許容放流量/), '0.2')
+    // 洪水調節容量 995 + 堆砂量 2 × 1.5 × 10 = 30
+    expect(screen.getByText('1,025 m³')).toBeTruthy()
+    fireEvent.click(screen.getByText(/② 水文計算/))
+    expect(screen.getByText('0.850')).toBeTruthy()
+    expect(screen.getByText('設計堆砂量')).toBeTruthy()
+  })
+
+  it('都道府県・適用基準を変えると確率年と面積の区分が切り替わる', () => {
+    render(<App />)
+    change(screen.getByDisplayValue('茨城県'), 'chiba')
+    expect(period()).toBe('50')
+    expect(screen.getByLabelText(/^不浸透域の面積/)).toBeTruthy()
+    change(screen.getByLabelText('適用基準'), 'forest')
+    expect(period()).toBe('30')
+    change(screen.getByLabelText('適用基準'), 'general')
+    expect(period()).toBe('50')
+  })
+
+  it('千葉県のフィルダムは余裕高と勾配の不足を警告し、茨城県の掘込式は未確認と表示する', () => {
+    render(<App />)
+    change(screen.getByLabelText(/^開発する土地の面積/), '2')
+    fireEvent.click(screen.getByText(/③ 構造設計/))
+    expect(screen.getAllByText('未確認').length).toBe(2)
+    fireEvent.click(screen.getByText(/① 基本条件/))
+    change(screen.getByDisplayValue('茨城県'), 'chiba')
+    change(screen.getByLabelText(/^不浸透域の面積/), '2')
+    change(screen.getByLabelText('調整池の形式'), 'fill')
+    fireEvent.click(screen.getByText(/③ 構造設計/))
+    expect(screen.getAllByText('基準を満たしていません').length).toBe(2)
+  })
 })

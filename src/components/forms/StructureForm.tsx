@@ -1,6 +1,7 @@
 import { NumberInput } from '../NumberInput'
 import type { StructureInput, PoolShape, SlopeLiningType } from '../../types'
 import type { StructureCalcResult } from '../../calc/structure'
+import { CHECK_LABELS, type CheckStatus, type GeneralChecks, type StandardCheck } from '../../calc/general'
 import { CrossSectionDrawing } from '../drawings/CrossSectionDrawing'
 
 interface Props {
@@ -8,10 +9,24 @@ interface Props {
   result: StructureCalcResult | null
   requiredStorageM3: number
   requiredFreeboardM?: number
+  checks?: GeneralChecks
   onChange: (v: StructureInput) => void
 }
 
-export function StructureForm({ value, result, requiredStorageM3, requiredFreeboardM, onChange }: Props) {
+const CHECK_COLORS: Record<CheckStatus, string> = {
+  ok: 'text-green-700', ng: 'text-red-600', unconfirmed: 'text-amber-700',
+}
+
+function CheckNote({ check }: { check: StandardCheck }) {
+  return (
+    <p className={`text-xs mt-1 ${CHECK_COLORS[check.status]}`}>
+      <strong>{check.status === 'ng' ? '基準を満たしていません' : CHECK_LABELS[check.status]}</strong>
+      {check.required !== '－' && `　必要: ${check.required}`}　{check.note}
+    </p>
+  )
+}
+
+export function StructureForm({ value, result, requiredStorageM3, requiredFreeboardM, checks, onChange }: Props) {
   const set = <K extends keyof StructureInput>(key: K, v: StructureInput[K]) =>
     onChange({ ...value, [key]: v })
 
@@ -52,6 +67,7 @@ export function StructureForm({ value, result, requiredStorageM3, requiredFreebo
               <NumberInput min={0.5} step={0.1} value={value.slopeRatio}
                 onChange={(n) => set('slopeRatio', n || 1.5)}
                 className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
+              {checks && <CheckNote check={checks.slope} />}
             </div>
           )}
           <div>
@@ -69,6 +85,7 @@ export function StructureForm({ value, result, requiredStorageM3, requiredFreebo
             <NumberInput min={0.1} step={0.05} value={value.freeboardM}
               onChange={(n) => set('freeboardM', n || 0.3)}
               className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
+            {checks && <CheckNote check={checks.freeboard} />}
             {requiredFreeboardM !== undefined && (
               <p className={`text-xs mt-1 ${value.freeboardM >= requiredFreeboardM - 1e-9 ? 'text-green-700' : 'text-red-600'}`}>
                 計画高水位から天端まで {requiredFreeboardM.toFixed(2)} m 以上必要

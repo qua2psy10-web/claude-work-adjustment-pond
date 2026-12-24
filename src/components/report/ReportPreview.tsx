@@ -2,26 +2,35 @@ import { PDFDownloadLink } from '@react-pdf/renderer'
 import { PondReportPDF } from '../../pdf/PondReportPDF'
 import type { AppState, HydrologyResult } from '../../types'
 import type { ForestDesign } from '../../calc/forest'
+import type { CheckStatus, GeneralDesign } from '../../calc/general'
 import type { StructureCalcResult } from '../../calc/structure'
 import type { DischargeCalcResult } from '../../calc/discharge'
 
 interface Props {
   state: AppState
   forest: ForestDesign | null
-  freeboardOk: boolean
+  general: GeneralDesign | null
+  structureOk: boolean
   hydrologyResult: HydrologyResult | null
   structureResult: StructureCalcResult | null
   dischargeResult: DischargeCalcResult | null
 }
 
-export function ReportPreview({ state, forest, freeboardOk, hydrologyResult, structureResult, dischargeResult }: Props) {
-  const allOk = structureResult?.isCapacityOk && dischargeResult?.isDischargeOk && freeboardOk
+const standardCheck = (label: string, status: CheckStatus) => ({
+  label: { ok: `${label}（基準OK）`, ng: `${label}（基準を満たしていません）`, unconfirmed: `${label}（県の規定を確認してください）` }[status],
+  ok: status !== 'ng',
+  unconfirmed: status === 'unconfirmed',
+})
 
-  const checks = [
+export function ReportPreview({ state, forest, general, structureOk, hydrologyResult, structureResult, dischargeResult }: Props) {
+  const allOk = structureResult?.isCapacityOk && dischargeResult?.isDischargeOk && structureOk
+
+  const checks: { label: string; ok: boolean; unconfirmed?: boolean }[] = [
     { label: '基本条件', ok: state.basic.projectName !== '' && state.basic.basinAreaHa > 0 },
     { label: '水文計算', ok: hydrologyResult !== null },
     { label: '構造設計（容量OK）', ok: structureResult?.isCapacityOk === true },
-    ...(forest ? [{ label: '天端高（余裕高OK）', ok: freeboardOk }] : []),
+    ...(forest ? [{ label: '天端高（余裕高OK）', ok: structureOk }] : []),
+    ...(general ? [standardCheck('余裕高', general.checks.freeboard.status), standardCheck('法面勾配', general.checks.slope.status)] : []),
     { label: '放流設備（放流量OK）', ok: dischargeResult?.isDischargeOk === true },
   ]
 
@@ -32,9 +41,9 @@ export function ReportPreview({ state, forest, freeboardOk, hydrologyResult, str
       <h2 className="text-base font-semibold text-gray-700">報告書出力</h2>
       <div className="bg-gray-50 rounded p-4 space-y-2">
         <h3 className="text-sm font-medium text-gray-700 mb-3">チェック状況</h3>
-        {checks.map(({ label, ok }) => (
+        {checks.map(({ label, ok, unconfirmed }) => (
           <div key={label} className="flex items-center gap-2 text-sm">
-            <span className={ok ? 'text-green-600' : 'text-red-500'}>{ok ? '✓' : '✗'}</span>
+            <span className={unconfirmed ? 'text-amber-600' : ok ? 'text-green-600' : 'text-red-500'}>{unconfirmed ? '！' : ok ? '✓' : '✗'}</span>
             <span className={ok ? 'text-gray-700' : 'text-red-600'}>{label}</span>
           </div>
         ))}
@@ -49,6 +58,7 @@ export function ReportPreview({ state, forest, freeboardOk, hydrologyResult, str
           <PondReportPDF
             state={state}
             forest={forest}
+            general={general}
             hydrologyResult={hydrologyResult}
             structureResult={structureResult}
             dischargeResult={dischargeResult}

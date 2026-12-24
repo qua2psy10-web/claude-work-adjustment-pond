@@ -2,7 +2,7 @@ import {
   calcPeakFlow, calcRainfallIntensity, calcSimplifiedStorage, MAX_DURATION_MIN, UNCONVERGED_WARNING,
 } from './hydrology'
 import type { RainfallCoefficients } from '../standards/rainfall'
-import { WEIR_COEFF } from './discharge'
+import { calcSpillway, type SpillwayResult } from './spillway'
 import {
   COVERS, FOREST_RUNOFF, SPILLWAY_RETURN_PERIOD,
   type DamType, type ForestCover, type Permeability,
@@ -45,9 +45,7 @@ export interface ForestResult {
   sedimentAreaHa: number
   sedimentM3: number
   requiredStorageM3: number       // 洪水調節容量 + 堆砂量
-  spillway: {
-    intensityMmhr: number; factor: number; dischargeM3s: number; headM: number
-  } | null
+  spillway: SpillwayResult | null
   requiredFreeboardM: number
   warnings: string[]
 }
@@ -144,13 +142,10 @@ export function calcForest(
   // 余水吐: 200年確率ピーク流量の1.2倍（コンクリートダム）、フィルダムはさらに1.2倍
   let spillway: ForestResult['spillway'] = null
   if (input.damType !== 'excavated') {
-    const r200 = calcRainfallIntensity(tc, rainfall[SPILLWAY_RETURN_PERIOD])
-    const factor = input.damType === 'fill' ? 1.44 : 1.2
-    const q = factor * calcPeakFlow(f, r200, area)
-    spillway = {
-      intensityMmhr: r200, factor, dischargeM3s: q,
-      headM: Math.pow(q / (WEIR_COEFF * input.spillwayWidthM), 2 / 3),
-    }
+    spillway = calcSpillway({
+      rainfall, returnPeriod: SPILLWAY_RETURN_PERIOD, concentrationTimeMin: tc, runoff: f, areaHa: area,
+      factor: input.damType === 'fill' ? 1.44 : 1.2, widthM: input.spillwayWidthM,
+    })
   }
 
   const warnings: string[] = []

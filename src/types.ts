@@ -1,15 +1,5 @@
 import type { ForestInput } from './calc/forest'
-
-// 土地利用区分
-export type LandUseType =
-  | 'residential_high'   // 住宅地（高密度）
-  | 'residential_low'    // 住宅地（低密度）
-  | 'commercial'         // 商業・業務地
-  | 'industrial'         // 工業地
-  | 'paddy'              // 水田
-  | 'upland'             // 畑地
-  | 'forest'             // 山地・森林
-  | 'road'               // 道路
+import type { GeneralInput } from './calc/general'
 
 // 池の断面形状
 export type PoolShape = 'rectangular' | 'trapezoidal'
@@ -30,8 +20,7 @@ export interface BasicConditions {
   projectName: string
   prefecture: string          // 'ibaraki'
   rainfallRegion: string      // 降雨強度式の地域
-  basinAreaHa: number         // 流域面積 (ha)
-  landUse: LandUseType
+  basinAreaHa: number         // 流域面積 (ha)。地表区分別面積の合計から設定する
   returnPeriodYears: number   // 確率年 (5/10/30/50/100)
   allowableDischargeM3s: number // 許容放流量 (m³/s)
 }
@@ -64,7 +53,7 @@ export interface DischargeInput {
 export interface HydrologyResult {
   rainfallIntensityMmhr: number   // 降雨強度 r (mm/hr)
   peakFlowM3s: number             // 計画流出量 Q (m³/s)
-  requiredStorageM3: number       // 必要貯留量 V (m³)
+  requiredStorageM3: number       // 必要貯留量 V (m³)。洪水調節容量 + 堆砂量
   criticalDurationMin: number     // 貯留量最大となる降雨継続時間 (分)
 }
 
@@ -88,6 +77,7 @@ export interface DischargeResult {
 export interface AppState {
   basic: BasicConditions
   forestInput: ForestInput
+  generalInput: GeneralInput
   hydrologyInput: HydrologyInput
   structureInput: StructureInput
   dischargeInput: DischargeInput

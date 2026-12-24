@@ -1,14 +1,13 @@
 import type { BasicConditions, HydrologyInput, HydrologyResult } from '../../types'
-import { MAX_DURATION_MIN, UNCONVERGED_WARNING } from '../../calc/hydrology'
 import type { ForestDesign } from '../../calc/forest'
-import type { PrefectureStandard } from '../../standards/index'
+import type { GeneralDesign } from '../../calc/general'
 
 interface Props {
   value: HydrologyInput
   basic: BasicConditions
   result: HydrologyResult | null
-  standard: PrefectureStandard
   forest: ForestDesign | null
+  general: GeneralDesign | null
   onChange: (v: HydrologyInput) => void
 }
 
@@ -21,11 +20,10 @@ function ResultRow({ label, value, unit }: { label: string; value: string; unit:
   )
 }
 
-export function HydrologyForm({ value, basic, result, standard, forest, onChange }: Props) {
+export function HydrologyForm({ value, basic, result, forest, general, onChange }: Props) {
   const isForest = basic.basis === 'forest'
-  const runoffCoeff = isForest
-    ? forest?.result.designRunoff.toFixed(3) ?? '－'
-    : standard.runoffCoefficients[basic.landUse]
+  const runoffCoeff = (forest?.result.designRunoff ?? general?.result.runoff)?.toFixed(3) ?? '－'
+  const design = forest?.result ?? general?.result
 
   return (
     <div className="space-y-6">
@@ -50,7 +48,7 @@ export function HydrologyForm({ value, basic, result, standard, forest, onChange
             {isForest && <p className="text-xs text-gray-500 mt-1">流域面積から基準の単位時間表により自動設定</p>}
           </div>
           <div className="text-sm text-gray-500 space-y-1 bg-gray-50 rounded p-3">
-            <div>流域面積: <strong>{isForest ? basic.basinAreaHa.toFixed(3) : basic.basinAreaHa} ha</strong></div>
+            <div>流域面積: <strong>{basic.basinAreaHa.toFixed(3)} ha</strong></div>
             <div>流出係数 C: <strong>{runoffCoeff}</strong></div>
             <div>確率年: <strong>{basic.returnPeriodYears} 年</strong></div>
             <div>許容放流量: <strong>{isForest ? basic.allowableDischargeM3s.toFixed(3) : basic.allowableDischargeM3s} m³/s</strong></div>
@@ -62,11 +60,11 @@ export function HydrologyForm({ value, basic, result, standard, forest, onChange
             <div className="bg-blue-50 rounded p-4">
               <ResultRow label="降雨強度 r" value={result.rainfallIntensityMmhr.toFixed(1)} unit="mm/hr" />
               <ResultRow label="計画流出量 Q" value={result.peakFlowM3s.toFixed(3)} unit="m³/s" />
-              {forest && (
+              {forest && <ResultRow label="開発前ピーク流量 Q0" value={forest.result.peakBeforeM3s.toFixed(3)} unit="m³/s" />}
+              {design && (
                 <>
-                  <ResultRow label="開発前ピーク流量 Q0" value={forest.result.peakBeforeM3s.toFixed(3)} unit="m³/s" />
-                  <ResultRow label="洪水調節容量" value={forest.result.floodStorageM3.toLocaleString()} unit="m³" />
-                  <ResultRow label="設計堆砂量" value={forest.result.sedimentM3.toLocaleString()} unit="m³" />
+                  <ResultRow label="洪水調節容量" value={design.floodStorageM3.toLocaleString()} unit="m³" />
+                  <ResultRow label="設計堆砂量" value={design.sedimentM3.toLocaleString()} unit="m³" />
                 </>
               )}
               <ResultRow label="必要貯留量 V" value={result.requiredStorageM3.toLocaleString()} unit="m³" />
@@ -77,9 +75,9 @@ export function HydrologyForm({ value, basic, result, standard, forest, onChange
               基本条件を入力すると自動計算されます
             </div>
           )}
-          {result && result.requiredStorageM3 > 0 && result.criticalDurationMin >= MAX_DURATION_MIN && (
-            <p className="text-xs text-amber-800 bg-amber-50 rounded p-2">{UNCONVERGED_WARNING}</p>
-          )}
+          {design?.warnings.map((w) => (
+            <p key={w} className="text-xs text-amber-800 bg-amber-50 rounded p-2">{w}</p>
+          ))}
         </div>
       </div>
     </div>
