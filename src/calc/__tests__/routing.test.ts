@@ -1,13 +1,16 @@
 import { describe, it, expect } from 'vitest'
 import { rearConcentratedRain, rectOrificeDischarge, routeStorage, sizeSquareOrifice, type RectOrifice, type StageVolume } from '../routing'
+import { exampleVolumeAt } from './designExample'
+import { calcPeakFlow } from '../hydrology'
 import { CHIBA_RAINFALL } from '../../standards/rainfall'
 
 const coeffOf = (region: string) => CHIBA_RAINFALL.regions[region].coefficients[50]
 
 function solve(region: string, areaHa: number, runoff: number, qa: number, volumeAt: StageVolume) {
   const rain = rearConcentratedRain(coeffOf(region), 10)
+  const flows = rain.map((x) => calcPeakFlow(runoff, x, areaHa))
   const route = (orifice: RectOrifice) =>
-    routeStorage({ rain, tc: 10, runoff, areaHa, volumeAt, orifice, endMin: 1460 })
+    routeStorage({ rain, tc: 10, flows, volumeAt, orifice, endMin: 1460 })
   const orifice = sizeSquareOrifice(route, qa, 1, 0.6)
   return { orifice, r: route(orifice) }
 }
@@ -38,15 +41,10 @@ describe('オリフィス放流量（5-8式）', () => {
 
 describe('貯留追跡計算', () => {
   it('手引の解説 設計例（調整池単独）: 11,344 m³、水深 5.459 m、口径 0.195 m', () => {
-    const table = [0, 1193, 2772, 4736.5, 7086.5, 9822.5, 12944, 16451]
-    const volumeAt = (h: number) => {
-      const i = Math.min(Math.floor(h), table.length - 2)
-      return table[i] + (table[i + 1] - table[i]) * (h - i)
-    }
-    const { orifice, r } = solve('chiba', 9.45, 0.877, 0.236, volumeAt)
-    expect(orifice.widthM).toBeCloseTo(0.195, 2)
-    expect(Math.abs(r.maxVolumeM3 / 11344 - 1)).toBeLessThan(0.01)
-    expect(r.maxDepthM).toBeCloseTo(5.459, 1)
+    const { orifice, r } = solve('chiba', 9.45, 0.877, 0.236, exampleVolumeAt)
+    expect(Math.abs(orifice.widthM - 0.195)).toBeLessThan(0.0015)
+    expect(Math.abs(r.maxVolumeM3 / 11344 - 1)).toBeLessThan(0.005)
+    expect(Math.abs(r.maxDepthM - 5.459)).toBeLessThan(0.02)
     expect(r.maxOutflowM3s).toBeLessThanOrEqual(0.236)
     expect(r.rows.find((x) => x.t === 1440)!.inflowM3s).toBeCloseTo(3.204, 2)
   })
@@ -73,7 +71,7 @@ describe('貯留追跡計算', () => {
 
   it('水量が保存される（流入量 = 放流量 + 残留量）', () => {
     const rain = rearConcentratedRain(coeffOf('chiba'), 30)
-    const r = routeStorage({ rain, tc: 30, runoff: 0.8, areaHa: 2, volumeAt: (h) => 800 * h, orifice: { widthM: 0.2, heightM: 0.2, count: 1, coeff: 0.6 } })
+    const r = routeStorage({ rain, tc: 30, flows: rain.map((x) => calcPeakFlow(0.8, x, 2)), volumeAt: (h) => 800 * h, orifice: { widthM: 0.2, heightM: 0.2, count: 1, coeff: 0.6 } })
     const inflow = rain.reduce((s, x) => s + x, 0) * 0.5 * 0.8 * 2 * 10
     const out = r.rows.slice(1).reduce((s, x, i) => s + ((x.outflowM3s + r.rows[i].outflowM3s) / 2) * 1800, 0)
     expect((out + r.rows[r.rows.length - 1].volumeM3) / inflow).toBeCloseTo(1, 2)

@@ -13,7 +13,7 @@ import type { ForestDesign } from '../calc/forest'
 import { XYChart, PondSection } from './charts'
 import { ForestBasinPage, ForestSpillwaySection } from './ForestSections'
 import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
-import { ExactCharts, ExactDischargeSection, ExactStorageBody, ExactTablePages, orificeLabel } from './ExactSections'
+import { ExactCharts, ExactDischargeSection, ExactStorageBody, ExactTablePages, InfiltrationPage, orificeLabel } from './ExactSections'
 
 // Noto Sans JP（publicディレクトリにバンドル）で日本語フォントを登録
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
@@ -172,7 +172,9 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const floodStorageM3 = design?.floodStorageM3 ?? 0
   const noControl = hydrologyResult !== null && floodStorageM3 === 0
   // 条件が入力済みなら 2.1 流域条件のページが加わる
-  const extra = design ? 1 : 0
+  const infiltration = exact?.infiltration ?? null
+  // 浸透施設を見込む場合は 2.2 浸透施設のページも加わる
+  const extra = (design ? 1 : 0) + (infiltration ? 1 : 0)
   const basinTitle = fr ? '2.1 流域条件及び許容放流量' : '2.1 流域条件及び設計堆砂量'
   const sec = (n: number) => `2.${n + extra}`
 
@@ -233,6 +235,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <View style={styles.tocRow}><Text style={styles.tocSection}>1.2 基本条件</Text><Text style={styles.tocPage}>1</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocChapter}>2章 流域</Text><Text style={styles.tocPage}>2</Text></View>
         {design && <View style={styles.tocRow}><Text style={styles.tocSection}>{basinTitle}</Text><Text style={styles.tocPage}>2</Text></View>}
+        {infiltration && <View style={styles.tocRow}><Text style={styles.tocSection}>2.2 浸透施設</Text><Text style={styles.tocPage}>3</Text></View>}
         <View style={styles.tocRow}><Text style={styles.tocSection}>{sec(1)} 必要調節容量</Text><Text style={styles.tocPage}>{2 + extra}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>{sec(2)} ハイドログラフ及び貯留量曲線</Text><Text style={styles.tocPage}>{3 + extra}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocChapter}>3章 貯留施設</Text><Text style={styles.tocPage}>{4 + extra}</Text></View>
@@ -275,6 +278,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <GeneralBasinPage general={general} standard={generalStandard}
           allowableDischargeM3s={basic.allowableDischargeM3s} pageNo={2} />
       )}
+      {general && exact && infiltration && <InfiltrationPage general={general} exact={exact} pageNo={3} />}
       <Page size="A4" style={styles.page}>
         <PageChrome pageNo={2 + extra} />
         {!design && <Text style={styles.chapterTitle}>2章 流域</Text>}
@@ -610,6 +614,12 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           <ItemRow item="洪水到達時間" unit="min" value={f1(hydrologyInput.concentrationTimeMin)} />
           <ItemRow item="許容放流量 Qa" unit="m³/s" value={f3(basic.allowableDischargeM3s)} note={fr ? `${fr.allowableBasis}による` : ''} />
           <ItemRow item="計画流出量 Q" unit="m³/s" value={hydrologyResult ? f3(hydrologyResult.peakFlowM3s) : '－'} />
+          {exact && infiltration && (
+            <>
+              <ItemRow item="設計浸透量" unit="m³/h" value={f1(infiltration.design.designM3h)} note={`設計浸透強度 ${f2(infiltration.design.intensityMmhr)} mm/hr`} />
+              <ItemRow item="調整池への最大流入量" unit="m³/s" value={f3(exact.peakInflowM3s)} note="浸透施設の効果を見込む" />
+            </>
+          )}
           <ItemRow item={exact ? '最高水位となる時刻' : '臨界継続時間'} unit="min" value={hydrologyResult ? String(hydrologyResult.criticalDurationMin) : '－'} />
           <ItemRow item="必要貯留量 V（堆砂量を含む）" unit="m³" value={hydrologyResult ? fi(hydrologyResult.requiredStorageM3) : '－'} />
           {design && <ItemRow item="　うち設計堆砂量 Vs" unit="m³" value={fi(design.sedimentM3)} />}

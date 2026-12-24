@@ -5,12 +5,16 @@ import {
   type GeneralStandard, type SedimentOption,
 } from '../standards/general'
 import type { StructureInput } from '../types'
-import { calcRainfallIntensity, calcRequiredStorage, MAX_DURATION_MIN, UNCONVERGED_WARNING } from './hydrology'
+import { calcPeakFlow, calcRainfallIntensity, calcRequiredStorage, MAX_DURATION_MIN, UNCONVERGED_WARNING } from './hydrology'
 import { calcSpillway, type SpillwayResult } from './spillway'
 import { calcPoolVolume } from './structure'
 import {
   passThrough, rearConcentratedRain, routeStorage, sizeSquareOrifice, type RectOrifice, type RoutingResult,
 } from './routing'
+import {
+  calcInfiltration, defaultInfiltrationInput, infiltrationFlows,
+  type InfiltrationInput, type InfiltrationResult, type ZoneFlows,
+} from './infiltration'
 
 export interface GeneralInput {
   areas: Record<string, number>   // 区分 key → 面積 (ha)
@@ -25,6 +29,7 @@ export interface GeneralInput {
   orificeHeightM: number
   orificeCount: number
   orificeCoeff: number
+  infiltration: InfiltrationInput // 厳密計算法でのみ見込む
 }
 
 export type StorageMethod = 'exact' | 'simplified'
@@ -38,6 +43,14 @@ export interface ExactResult {
   routing: RoutingResult
   sedimentDepthM: number          // 池底から堆砂面（オリフィス敷高）まで
   highWaterDepthM: number         // 池底から最高水位まで
+  peakInflowM3s: number           // 調整池への最大流入量（浸透施設の効果を見込んだ値）
+  infiltration: InfiltrationEffect | null
+}
+
+export interface InfiltrationEffect {
+  design: InfiltrationResult
+  flows: ZoneFlows
+  floodStorageWithoutM3: number   // 浸透施設を見込まない場合の洪水調節容量
 }
 
 export interface GeneralResult {
@@ -72,15 +85,30 @@ export const defaultGeneralInput = (): GeneralInput => ({
   areas: {}, capRunoff: false, sedimentOption: '', sedimentYears: 0, sedimentAreaHa: 0,
   pondType: 'excavated', spillwayWidthM: 3,
   storageMethod: 'exact', orificeWidthM: 0, orificeHeightM: 0, orificeCount: 1, orificeCoeff: ORIFICE_COEFF_DEFAULT,
+  infiltration: defaultInfiltrationInput(),
 })
+
+const storageOf = (r: RoutingResult) => Math.max(0, Math.ceil(r.maxVolumeM3 - 1e-6))
 
 function calcExact(p: {
   input: GeneralInput; structure: StructureInput; coeff: RainfallCoefficients
-  runoff: number; areaHa: number; tc: number; allowableM3s: number; peakFlowM3s: number; sedimentM3: number
+  runoff: number; areaHa: number; tc: number; allowableM3s: number; sedimentM3: number
+  infiltration: InfiltrationResult | null
 }): ExactResult {
   const { input, structure, tc, runoff, areaHa } = p
   const rain = rearConcentratedRain(p.coeff, tc)
-  const base = { concentrationTimeMin: tc, rain }
+  const zones = p.infiltration && infiltrationFlows(rain, p.infiltration)
+  const flows = zones
+    ? zones.treated.map((q, i) => q + zones.untreated[i])
+    : rain.map((r) => calcPeakFlow(runoff, r, areaHa))
+  const peakInflowM3s = Math.max(...flows)
+  const base = {
+    concentrationTimeMin: tc, rain, peakInflowM3s,
+    infiltration: p.infiltration && zones ? {
+      design: p.infiltration, flows: zones,
+      floodStorageWithoutM3: storageOf(calcExact({ ...p, infiltration: null }).routing),
+    } : null,
+  }
   const poolVolume = (waterDepthM: number) => calcPoolVolume({ ...structure, waterDepthM })
 
   // 堆砂量が占める深さ。その上面をオリフィスの敷高とする
@@ -92,17 +120,17 @@ function calcExact(p: {
   }
   const sedimentDepthM = hi
 
-  if (p.peakFlowM3s <= p.allowableM3s) {
+  if (peakInflowM3s <= p.allowableM3s) {
     return {
       ...base, orifice: null, autoSized: false, sedimentDepthM, highWaterDepthM: sedimentDepthM,
-      routing: passThrough(rain, tc, runoff, areaHa),
+      routing: passThrough(rain, tc, flows),
     }
   }
 
   const deadM3 = poolVolume(sedimentDepthM)
   const volumeAt = (h: number) => poolVolume(sedimentDepthM + h) - deadM3
   const route = (orifice: RectOrifice, endMin?: number) =>
-    routeStorage({ rain, tc, runoff, areaHa, volumeAt, orifice, endMin })
+    routeStorage({ rain, tc, flows, volumeAt, orifice, endMin })
   const count = Math.max(1, Math.round(input.orificeCount))
   const coeff = input.orificeCoeff || ORIFICE_COEFF_DEFAULT
   const autoSized = !(input.orificeWidthM > 0 && input.orificeHeightM > 0)
@@ -143,6 +171,11 @@ export function calcGeneral(p: {
   const runoffRaw = standard.surfaces.reduce((s, c, i) => s + c.runoff * areas[i], 0) / area
   const runoff = input.capRunoff && standard.runoffCap !== null ? Math.min(runoffRaw, standard.runoffCap) : runoffRaw
 
+  const { result: infiltration, error: infiltrationError, warnings: infiltrationWarnings } = useExact
+    ? calcInfiltration(input.infiltration, standard.surfaces, areas, runoff / runoffRaw)
+    : { result: null, error: null, warnings: [] }
+  if (infiltrationError) return { result: null, errors: [infiltrationError] }
+
   const simplified = calcRequiredStorage({
     basinAreaHa: area, runoffCoefficient: runoff, allowableDischargeM3s: p.allowableDischargeM3s,
     concentrationTimeMin: p.concentrationTimeMin, rainfall: coeff,
@@ -156,11 +189,11 @@ export function calcGeneral(p: {
 
   const exact = useExact ? calcExact({
     input, structure: p.structure, coeff, runoff, areaHa: area, tc: p.concentrationTimeMin,
-    allowableM3s: p.allowableDischargeM3s, peakFlowM3s: simplified.peakFlowM3s, sedimentM3,
+    allowableM3s: p.allowableDischargeM3s, sedimentM3, infiltration,
   }) : null
   const flood = exact ? {
     ...simplified,
-    requiredStorageM3: Math.max(0, Math.ceil(exact.routing.maxVolumeM3 - 1e-6)),
+    requiredStorageM3: storageOf(exact.routing),
     criticalDurationMin: Math.round(exact.routing.maxTimeMin),
     rainfallIntensityMmhr: calcRainfallIntensity(p.concentrationTimeMin, coeff),
   } : simplified
@@ -187,8 +220,10 @@ export function calcGeneral(p: {
   }
   if (standard.exactMethod && !exact) {
     warnings.push('手引の標準は厳密計算法（後方集中型・24時間）です。簡便式の適用の可否を河川管理者と事前に協議してください。')
+    if (input.infiltration.enabled) warnings.push('簡便式では浸透施設の効果を見込みません。')
   }
   if (exact) {
+    warnings.push(...infiltrationWarnings)
     if (p.concentrationTimeMin < 10) warnings.push('洪水到達時間が 10 分未満です。手引の解説では 10 分を最小値としています。')
     if (exact.highWaterDepthM > p.structure.waterDepthM + 0.005) {
       warnings.push(`最高水位（池底から ${exact.highWaterDepthM.toFixed(2)} m）が設計水深 ${p.structure.waterDepthM.toFixed(2)} m を超えています。③構造設計で池の寸法を見直してください。必要貯留量は池の寸法に応じて再計算されます。`)

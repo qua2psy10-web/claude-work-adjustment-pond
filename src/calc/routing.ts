@@ -1,5 +1,5 @@
 import type { RainfallCoefficients } from '../standards/rainfall'
-import { calcPeakFlow, calcRainfallIntensity, MAX_DURATION_MIN } from './hydrology'
+import { calcRainfallIntensity, MAX_DURATION_MIN } from './hydrology'
 
 // 厳密計算法（後方集中型降雨・合理式連続モデル・貯留追跡計算）
 // 出典: 千葉県「宅地開発等に伴う雨水排水・貯留浸透計画策定の手引」第5条・第6条、「同 手引の解説」5-2・5-5
@@ -50,13 +50,14 @@ export function rectOrificeDischarge({ widthM: b, heightM: d, count, coeff }: Re
 }
 
 export function routeStorage(p: {
-  rain: number[]; tc: number; runoff: number; areaHa: number
+  rain: number[]; tc: number
+  flows: number[]           // 各降雨時間の終わりの流入量 (m³/s)
   volumeAt: StageVolume; orifice: RectOrifice
   endMin?: number
 }): RoutingResult {
   const { rain, tc, volumeAt, orifice } = p
   // 各降雨による三角形ハイドログラフ（底辺 2tc）の重ね合わせ = 降雨終了時の合理式流量を直線で結んだもの
-  const peaks = [0, ...rain.map((r) => calcPeakFlow(p.runoff, r, p.areaHa))]
+  const peaks = [0, ...p.flows]
   const inflowAt = (t: number) => {
     const x = t / tc, i = Math.floor(x + 1e-9)
     const a = peaks[i] ?? 0
@@ -93,11 +94,10 @@ export function routeStorage(p: {
 }
 
 // 調節が不要な場合（流入量がそのまま流れる）の時系列
-export function passThrough(rain: number[], tc: number, runoff: number, areaHa: number): RoutingResult {
-  const rows = [0, ...rain, 0].map((r, i) => {
-    const q = calcPeakFlow(runoff, r, areaHa)
-    return { t: i * tc, rainMmhr: r, inflowM3s: q, outflowM3s: q, depthM: 0, volumeM3: 0 }
-  })
+export function passThrough(rain: number[], tc: number, flows: number[]): RoutingResult {
+  const rows = [0, ...flows, 0].map((q, i) => (
+    { t: i * tc, rainMmhr: rain[i - 1] ?? 0, inflowM3s: q, outflowM3s: q, depthM: 0, volumeM3: 0 }
+  ))
   return { rows, maxOutflowM3s: Math.max(...rows.map((r) => r.outflowM3s)), maxDepthM: 0, maxVolumeM3: 0, maxTimeMin: rain.length * tc }
 }
 

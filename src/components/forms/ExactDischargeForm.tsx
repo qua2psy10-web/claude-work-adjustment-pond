@@ -56,7 +56,7 @@ export function ExactDischargeForm({ value, exact, result, waterDepthM, allowabl
         </div>
         <div className={`rounded p-4 self-start ${ok ? 'bg-green-50' : 'bg-red-50'}`}>
           <div className={`text-sm font-semibold mb-3 ${ok ? 'text-green-700' : 'text-red-600'}`}>
-            {!orifice ? '✓ 計画流出量が許容放流量以下のため、洪水調節は不要です' : ok ? '✓ 放流量 OK' : '✗ 放流量超過'}
+            {!orifice ? '✓ 最大流入量が許容放流量以下のため、洪水調節は不要です' : ok ? '✓ 放流量 OK' : '✗ 放流量超過'}
           </div>
           <div className="space-y-1 text-sm">
             {rows.map(([label, v]) => (

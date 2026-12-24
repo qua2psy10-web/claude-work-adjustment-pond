@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { NumberInput } from '../NumberInput'
 import { DAM_TYPE_LABELS, type DamType } from '../../standards/forest'
 import { GENERAL_STANDARDS } from '../../standards/general'
+import { InfiltrationForm } from './InfiltrationForm'
 import type { GeneralInput, GeneralResult, StorageMethod } from '../../calc/general'
 
 interface Props {
@@ -91,6 +92,15 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
         )}
       </div>
 
+      {standard.exactMethod && value.storageMethod === 'exact' && (
+        <InfiltrationForm
+          value={value.infiltration}
+          surfaces={standard.surfaces}
+          result={result?.exact?.infiltration?.design ?? null}
+          onChange={(v) => set('infiltration', v)}
+        />
+      )}
+
       {errors.length > 0 && (
         <ul className="text-sm text-red-700 bg-red-50 rounded p-3 space-y-1">
           {errors.map((e) => <li key={e}>{e}</li>)}
@@ -100,6 +110,12 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
         <div className="text-sm bg-blue-50 rounded p-4 space-y-1">
           <div>流域面積: <strong>{result.basinAreaHa.toFixed(3)} ha</strong>　合成流出係数: <strong>{result.runoff.toFixed(3)}</strong></div>
           <div>洪水調節容量: <strong>{result.floodStorageM3.toLocaleString()} m³</strong> ＋ 堆砂量: <strong>{result.sedimentM3.toLocaleString()} m³</strong> ＝ 必要貯留量: <strong>{result.requiredStorageM3.toLocaleString()} m³</strong></div>
+          {result.exact?.infiltration && (
+            <div>
+              浸透施設の効果: 洪水調節容量 {result.exact.infiltration.floodStorageWithoutM3.toLocaleString()} m³ → <strong>{result.floodStorageM3.toLocaleString()} m³</strong>
+              （設計浸透量 {result.exact.infiltration.design.designM3h.toFixed(1)} m³/h）
+            </div>
+          )}
           {result.exact?.orifice && (
             <div>
               オリフィス: <strong>{result.exact.orifice.widthM.toFixed(3)} × {result.exact.orifice.heightM.toFixed(3)} m</strong>

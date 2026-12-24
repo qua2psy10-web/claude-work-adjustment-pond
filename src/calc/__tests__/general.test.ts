@@ -4,6 +4,7 @@ import { GENERAL_STANDARDS } from '../../standards/general'
 import { prefectureStandards } from '../../standards/ibaraki'
 import type { StructureInput } from '../../types'
 import { calcPoolVolume } from '../structure'
+import { defaultInfiltrationInput, newFacility } from '../infiltration'
 
 const pond: StructureInput = {
   shape: 'trapezoidal', bottomWidthM: 20, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5, lining: 'concrete', freeboardM: 0.3,
@@ -103,6 +104,34 @@ describe('calcGeneral 千葉県の厳密計算法', () => {
     expect(r.exact!.orifice).toBeNull()
     expect(run('chiba', 'chiba', { areas }, { qa: 0 }).errors.join()).toContain('許容放流量')
     expect(run('chiba', 'chiba', { areas }, { structure: { ...pond, bottomWidthM: 0 } }).errors.join()).toContain('池の寸法')
+  })
+
+  it('浸透施設を見込むと洪水調節容量が減り、計画流出量・余水吐・堆砂量は変わらない', () => {
+    const infiltration = {
+      ...defaultInfiltrationInput(), enabled: true, treated: { impervious: 0.8 }, permeabilityMh: 0.1,
+      facilities: [{ ...newFacility('trench'), quantity: 300 }],
+    }
+    const base = { areas, pondType: 'fill' as const, spillwayWidthM: 5 }
+    const a = run('chiba', 'chiba', base, { qa: 0.05 }).result!
+    const b = run('chiba', 'chiba', { ...base, infiltration }, { qa: 0.05 }).result!
+    expect(b.exact!.infiltration!.floodStorageWithoutM3).toBe(a.floodStorageM3)
+    expect(b.floodStorageM3).toBeLessThan(a.floodStorageM3 * 0.9)
+    expect(b.exact!.peakInflowM3s).toBeLessThan(a.exact!.peakInflowM3s)
+    expect([b.peakFlowM3s, b.spillway, b.sedimentM3]).toEqual([a.peakFlowM3s, a.spillway, a.sedimentM3])
+
+    const s = run('chiba', 'chiba', { ...base, infiltration, storageMethod: 'simplified' }, { qa: 0.05 }).result!
+    expect(s.warnings.join()).toContain('簡便式では浸透施設の効果を見込みません')
+    const over = run('chiba', 'chiba', { ...base, infiltration: { ...infiltration, treated: { impervious: 3 } } }, { qa: 0.05 })
+    expect(over.errors.join()).toContain('超えています')
+  })
+
+  it('流出率の上限を適用した場合、区域別の流出率の加重平均も上限と一致する', () => {
+    const r = run('chiba', 'chiba', {
+      areas: { impervious: 1.9, pervious: 0.1 }, capRunoff: true,
+      infiltration: { ...defaultInfiltrationInput(), enabled: true, treated: { impervious: 1 }, permeabilityMh: 0.1, facilities: [{ ...newFacility('trench'), quantity: 100 }] },
+    }, { qa: 0.05 }).result!
+    const d = r.exact!.infiltration!.design
+    expect((d.treatedHa * d.treatedRunoff + d.untreatedHa * d.untreatedRunoff) / 2).toBeCloseTo(0.9, 10)
   })
 
   it('簡便式も選べる（標準でないことを警告する）。茨城県は従来どおり簡便式', () => {
