@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import App from './App'
+import { defaultState, serializeProject } from './project'
 
 vi.mock('./components/report/ReportPreview', () => ({ ReportPreview: () => null }))
 
@@ -141,5 +142,43 @@ describe('従来モード', () => {
     change(screen.getByLabelText('3行目 流入先'), 'onsite')
     change(screen.getByLabelText('3行目 数量'), '2000')
     expect(screen.getByText(/浸透施設の効果: 洪水調節容量/)).toBeTruthy()
+  })
+})
+
+describe('保存と読み込み', () => {
+  const area = () => (screen.getByLabelText(/^開発する土地の面積/) as HTMLInputElement).value
+  const open = (text: string) => fireEvent.change(screen.getByLabelText('案件ファイル'), {
+    target: { files: [new File([text], '案件.json', { type: 'application/json' })] },
+  })
+
+  it('開き直すと前回の入力を復元し、新規にしても元に戻せる', () => {
+    const { unmount } = render(<App />)
+    expect(screen.queryByRole('status')).toBeNull()
+    change(screen.getByLabelText(/^開発する土地の面積/), '2')
+    unmount()
+
+    render(<App />)
+    expect(screen.getByRole('status').textContent).toContain('前回の入力を復元しました')
+    expect(area()).toBe('2')
+    fireEvent.click(screen.getByText('新規'))
+    expect(area()).toBe('')
+    fireEvent.click(screen.getByText('元に戻す'))
+    expect(area()).toBe('2')
+  })
+
+  it('案件ファイルを開く。開けないファイルでは今の入力を変えない', async () => {
+    render(<App />)
+    change(screen.getByLabelText(/^開発する土地の面積/), '2')
+    open('こわれたファイル')
+    await screen.findByText(/「案件.json」を開けませんでした/)
+    expect(area()).toBe('2')
+
+    const state = defaultState()
+    state.generalInput.areas = { developed: 5 }
+    open(serializeProject(state))
+    await screen.findByText(/「案件.json」を開きました/)
+    expect(area()).toBe('5')
+    fireEvent.click(screen.getByText('元に戻す'))
+    expect(area()).toBe('2')
   })
 })

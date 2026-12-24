@@ -1,0 +1,91 @@
+import { describe, it, expect, vi } from 'vitest'
+import { autosave, defaultState, loadAutosave, parseProject, projectFileName, serializeProject } from './project'
+import { newFacility } from './calc/infiltration'
+import type { AppState } from './types'
+
+function sample(): AppState {
+  const s = defaultState()
+  s.basic = { ...s.basic, projectName: '架空団地', prefecture: 'chiba', rainfallRegion: 'katsuura', returnPeriodYears: 50, allowableDischargeM3s: 0.05 }
+  s.generalInput = {
+    ...s.generalInput, areas: { impervious: 1.4, pervious: 0.6 }, capRunoff: true, sedimentOption: 'completed',
+    infiltration: { ...s.generalInput.infiltration, enabled: true, treated: { impervious: 0.4 }, facilities: [{ ...newFacility('other'), unitM3h: 1.5, quantity: 3, onsite: true }] },
+    onsite: { ...s.generalInput.onsite, enabled: true, catchment: { impervious: 0.5 }, storageAreaM2: 4000 },
+  }
+  s.forestInput.areas.before.forest = 3
+  return s
+}
+
+// 保存したファイルの中身を書き換えて読み込む
+function edited(edit: (file: any) => void) {
+  const file = JSON.parse(serializeProject(sample()))
+  edit(file)
+  return parseProject(JSON.stringify(file))
+}
+
+describe('案件ファイル', () => {
+  it('保存した入力をそのまま復元する（BOM が付いていても読める）', () => {
+    const text = serializeProject(sample())
+    expect(parseProject(text)).toEqual({ project: { state: sample(), invalid: [], missing: [] }, error: null })
+    expect(parseProject('\uFEFF' + text).project!.state).toEqual(sample())
+    expect(parseProject(serializeProject(defaultState())).project!.state).toEqual(defaultState())
+  })
+
+  it('別の形式・壊れたファイル・新しい版のファイルは開かない', () => {
+    for (const text of ['', '{', 'null', '[]', '{"app":"other"}', '{"app":"choseichi-design","version":1}']) {
+      expect(parseProject(text).project).toBeNull()
+    }
+    expect(edited((f) => { f.version = 99 }).error).toContain('新しい版')
+  })
+
+  it('以前の版で保存され、後から追加された項目がなければ初期値で補う', () => {
+    const { project } = edited((f) => { delete f.input.generalInput.onsite; delete f.input.generalInput.infiltration.facilities[0].onsite })
+    expect(project!.state.generalInput.onsite).toEqual(defaultState().generalInput.onsite)
+    expect(project!.state.generalInput.infiltration.facilities[0]).toMatchObject({ unitM3h: 1.5, onsite: false })
+    expect(project!.missing).toEqual(['流域・調整池の条件'])
+    expect(project!.invalid).toEqual([])
+  })
+
+  it.each<[string, (i: any) => void, string]>([
+    ['負の面積', (i) => { i.generalInput.areas.impervious = -1 }, '流域・調整池の条件'],
+    ['知らない区分', (i) => { i.generalInput.areas.foo = 1 }, '流域・調整池の条件'],
+    ['文字の数値', (i) => { i.structureInput.waterDepthM = '3' }, '構造設計'],
+    ['大きすぎる数値', (i) => { i.structureInput.poolLengthM = 1e300 }, '構造設計'],
+    ['対応していない県', (i) => { i.basic.prefecture = 'tokyo' }, '基本条件'],
+    ['組み込みの名前の県', (i) => { i.basic.prefecture = 'constructor' }, '基本条件'],
+    ['県と合わない地域', (i) => { i.basic.rainfallRegion = 'mito' }, '基本条件'],
+    ['対応していない確率年', (i) => { i.basic.returnPeriodYears = 40 }, '基本条件'],
+    ['県と合わない堆砂量の区分', (i) => { i.generalInput.sedimentOption = 'large' }, '流域・調整池の条件'],
+    ['到達時間 0', (i) => { i.hydrologyInput.concentrationTimeMin = 0 }, '水文計算'],
+    ['知らない浸透施設', (i) => { i.generalInput.infiltration.facilities.push({ type: 'toString' }) }, '流域・調整池の条件'],
+    ['オブジェクトでない区分', (i) => { i.dischargeInput = [] }, '放流設備'],
+  ])('%s は初期値にして、その区分を知らせる', (_, edit, section) => {
+    const { project, error } = edited((f) => edit(f.input))
+    expect(error).toBeNull()
+    expect(project!.invalid).toContain(section)
+    // 直した結果は、もう一度保存して読み込んでも変わらない
+    const again = parseProject(serializeProject(project!.state)).project!
+    expect(again).toEqual({ state: project!.state, invalid: [], missing: [] })
+  })
+
+  it('ファイル名に使えない文字を置き換える', () => {
+    const date = new Date(2026, 0, 5)
+    expect(projectFileName('A/B:団地', date)).toBe('A_B_団地_20260105.json')
+    expect(projectFileName('  ', date)).toBe('調整池_20260105.json')
+  })
+})
+
+describe('自動保存', () => {
+  it('入力を復元し、初期状態に戻すと保存した内容も消える', () => {
+    expect(loadAutosave()).toBeNull()
+    expect(autosave(sample())).toBe(true)
+    expect(loadAutosave()!.project!.state).toEqual(sample())
+    autosave(defaultState())
+    expect(loadAutosave()).toBeNull()
+  })
+
+  it('保存できないブラウザでは false を返す', () => {
+    const spy = vi.spyOn(Object.getPrototypeOf(window.localStorage), 'setItem').mockImplementation(() => { throw new Error('quota') })
+    expect(autosave(sample())).toBe(false)
+    spy.mockRestore()
+  })
+})

@@ -1,5 +1,6 @@
-import { useState, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { TabBar } from './components/TabBar'
+import { ProjectBar, type Notice } from './components/ProjectBar'
 import { BasicConditionsForm } from './components/forms/BasicConditionsForm'
 import { ForestForm } from './components/forms/ForestForm'
 import { GeneralForm } from './components/forms/GeneralForm'
@@ -10,47 +11,76 @@ import { ExactDischargeForm } from './components/forms/ExactDischargeForm'
 import { ReportPreview } from './components/report/ReportPreview'
 import { prefectureStandards } from './standards/ibaraki'
 import { GENERAL_STANDARDS } from './standards/general'
-import { calcGeneral, checkGeneral, defaultGeneralInput, type GeneralDesign } from './calc/general'
-import { calcForest, defaultForestInput, type ForestDesign } from './calc/forest'
+import { calcGeneral, checkGeneral, type GeneralDesign } from './calc/general'
+import { calcForest, type ForestDesign } from './calc/forest'
 import { calcStructureResult } from './calc/structure'
 import { calcDischargeResult, exactDischargeResult } from './calc/discharge'
+import {
+  autosave, defaultState, loadAutosave, MAX_FILE_BYTES, parseProject, projectFileName, serializeProject, type ParsedProject,
+} from './project'
 import type { AppState, BasicConditions, HydrologyResult } from './types'
 import type { StructureCalcResult } from './calc/structure'
 import type { DischargeCalcResult } from './calc/discharge'
 
-const defaultState: AppState = {
-  basic: {
-    basis: 'general',
-    projectName: '',
-    prefecture: 'ibaraki',
-    rainfallRegion: 'mito',
-    basinAreaHa: 0,
-    returnPeriodYears: GENERAL_STANDARDS.ibaraki.standardReturnPeriod,
-    allowableDischargeM3s: 0,
-  },
-  forestInput: defaultForestInput(),
-  generalInput: defaultGeneralInput(),
-  hydrologyInput: { concentrationTimeMin: 30 },
-  structureInput: {
-    shape: 'trapezoidal',
-    bottomWidthM: 5,
-    poolLengthM: 20,
-    waterDepthM: 2.0,
-    slopeRatio: 1.5,
-    lining: 'concrete',
-    freeboardM: 0.3,
-  },
-  dischargeInput: {
-    type: 'orifice',
-    orificeDiameterM: 0.2,
-    orificeCount: 1,
-    weirLengthM: 1.0,
-  },
+// 読み取れなかった項目があれば、読み込んだことと合わせて知らせる
+function loadNotice(message: string, { invalid, missing }: ParsedProject): Notice {
+  if (invalid.length > 0) {
+    return { tone: 'warn', text: `${message}読み取れない値があったため、一部を初期値にしました。確認してください: ${invalid.join('、')}` }
+  }
+  if (missing.length > 0) {
+    return { tone: 'warn', text: `${message}保存した後に追加された項目は初期値にしました。確認してください: ${missing.join('、')}` }
+  }
+  return { tone: 'info', text: message }
+}
+
+function restore(): { state: AppState; notice: Notice | null } {
+  const saved = loadAutosave()
+  if (!saved) return { state: defaultState(), notice: null }
+  if (saved.error !== null) return { state: defaultState(), notice: { tone: 'error', text: `前回の入力を復元できませんでした。${saved.error}` } }
+  return { state: saved.project.state, notice: loadNotice('前回の入力を復元しました。', saved.project) }
 }
 
 export default function App() {
   const [activeTab, setActiveTab] = useState(1)
-  const [state, setState] = useState<AppState>(defaultState)
+  const [initial] = useState(restore)
+  const [state, setState] = useState<AppState>(initial.state)
+  const [notice, setNotice] = useState<Notice | null>(initial.notice)
+  const [previous, setPrevious] = useState<AppState | null>(null)   // 新規・読み込みの直前の入力
+  const [autosaveOk, setAutosaveOk] = useState(true)
+  const [formKey, setFormKey] = useState(0)                         // 入力欄に残った途中の文字を捨てる
+
+  useEffect(() => { setAutosaveOk(autosave(state)) }, [state])
+
+  const replaceState = (next: AppState, nextNotice: Notice | null) => {
+    setPrevious(state)
+    setState(next)
+    setNotice(nextNotice)
+    setActiveTab(1)
+    setFormKey((k) => k + 1)
+  }
+
+  const openFile = async (file: File) => {
+    const fail = (error: string) => setNotice({ tone: 'error', text: `「${file.name}」を開けませんでした。${error}` })
+    if (file.size > MAX_FILE_BYTES) return fail('このアプリで保存した案件ファイルではありません。')
+    let text: string
+    try {
+      text = await file.text()
+    } catch {
+      return fail('ファイルを読み取れません。')
+    }
+    const { project, error } = parseProject(text)
+    if (error !== null) return fail(error)
+    replaceState(project.state, { ...loadNotice(`「${file.name}」を開きました。`, project), canUndo: true })
+  }
+
+  const saveFile = () => {
+    const url = URL.createObjectURL(new Blob([serializeProject(state)], { type: 'application/json' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = projectFileName(state.basic.projectName)
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+  }
 
   const standard = prefectureStandards[state.basic.prefecture]
   const rainfall = standard.rainfall.regions[state.basic.rainfallRegion]?.coefficients
@@ -171,9 +201,18 @@ export default function App() {
         <h1 className="text-lg font-bold text-gray-800">防災調整池 設計計算書作成システム</h1>
       </header>
       <main className="max-w-5xl mx-auto p-6">
+        <ProjectBar
+          notice={notice}
+          autosaveOk={autosaveOk}
+          onNew={() => replaceState(defaultState(), { tone: 'info', text: '新しい案件を始めました。', canUndo: true })}
+          onOpen={openFile}
+          onSave={saveFile}
+          onUndo={() => previous && replaceState(previous, { tone: 'info', text: '直前の入力に戻しました。', canUndo: true })}
+          onDismiss={() => setNotice(null)}
+        />
         <div className="bg-white rounded-lg shadow">
           <TabBar tabs={tabs} activeTab={activeTab} onSelect={setActiveTab} />
-          <div className="p-6">
+          <div className="p-6" key={formKey}>
             {activeTab === 1 && (
               <div className="space-y-6">
                 <BasicConditionsForm value={state.basic} standard={standard} onChange={changeBasic} />
