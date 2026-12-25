@@ -9,6 +9,7 @@ interface Props {
   value: InfiltrationInput
   surfaces: SurfaceClass[]
   onsite: boolean               // オンサイト貯留施設を見込んでいる
+  separated: boolean            // 他の施設を経由する区域がある（直接流入する区域と区別して示す）
   results: InfiltrationResult[] // 流入先の区域ごとの結果
   onChange: (v: InfiltrationInput) => void
 }
@@ -16,7 +17,7 @@ interface Props {
 const inputCls = 'w-full border border-gray-300 rounded px-3 py-2 text-sm'
 const cellCls = 'w-full border border-gray-300 rounded px-2 py-1 text-sm'
 
-export function InfiltrationForm({ value, surfaces, onsite, results, onChange }: Props) {
+export function InfiltrationForm({ value, surfaces, onsite, separated, results, onChange }: Props) {
   const set = <K extends keyof InfiltrationInput>(key: K, v: InfiltrationInput[K]) => onChange({ ...value, [key]: v })
   const setFacility = (i: number, patch: Partial<Facility>) =>
     set('facilities', value.facilities.map((f, j) => (j === i ? { ...f, ...patch } : f)))
@@ -37,7 +38,7 @@ export function InfiltrationForm({ value, surfaces, onsite, results, onChange }:
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {surfaces.map((s) => (
               <label key={s.key} className="block">
-                <span className="block text-sm font-medium text-gray-700 mb-1">{onsite ? '調整池へ直接流入する' : ''}浸透処理面積のうち{s.label} (ha)</span>
+                <span className="block text-sm font-medium text-gray-700 mb-1">{separated ? '調整池へ直接流入する' : ''}浸透処理面積のうち{s.label} (ha)</span>
                 <NumberInput step={0.01} className={inputCls} value={value.treated[s.key] ?? 0}
                   onChange={(n) => set('treated', { ...value.treated, [s.key]: n })} />
               </label>
@@ -58,6 +59,7 @@ export function InfiltrationForm({ value, surfaces, onsite, results, onChange }:
           </div>
           <p className="text-xs text-gray-500">浸透処理面積は、浸透施設に雨水が集まる範囲の面積です。上で入力した流域面積の内数として入力してください。
             {onsite && 'オンサイト貯留施設に集まる範囲は、下のオンサイト貯留施設の欄に入力します。'}
+            {separated && !onsite && '砕石空隙貯留浸透施設に集まる範囲は含めません。'}
           </p>
 
           <table className="stack-table w-full text-sm [--cols:2]">
@@ -135,7 +137,7 @@ export function InfiltrationForm({ value, surfaces, onsite, results, onChange }:
             onClick={() => set('facilities', [...value.facilities, newFacility('pit')])}>＋ 施設を追加</button>
           <p className="text-xs text-gray-500">
             単位設計浸透量 = 目詰まり {CLOGGING_FACTOR} × 地下水位の係数 × 安全率 α × k0 × 比浸透量（手引の解説 表3-6）。
-            安全率は空欄で標準値になります。施設の空隙にたまる量は見込みません。
+            安全率は空欄で標準値になります。ここに入力した施設の空隙にたまる量は見込みません（砕石空隙貯留浸透施設は、下の専用の欄に入力します）。
           </p>
           {results.length > 0 && (
             <p className="text-sm text-gray-700">

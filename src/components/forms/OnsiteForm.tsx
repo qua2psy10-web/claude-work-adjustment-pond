@@ -70,8 +70,8 @@ export function OnsiteForm({ value, surfaces, infiltration, result, onChange }: 
           {result && (
             <p className="text-sm text-gray-700">
               貯留量 <strong>{result.storageM3.toLocaleString()} m³</strong>（貯留可能容量 {Math.floor(result.capacityM3 + 1e-6).toLocaleString()} m³）　水深 <strong>{result.depthM.toFixed(3)} m</strong>
-              　最大放流量 <strong>{result.routing.maxOutflowM3s.toFixed(3)} m³/s</strong>　オリフィス <strong>{result.orifice.widthM.toFixed(3)} m 角</strong>
-              　降雨終了後の排水時間 <strong>{result.drainMin === null ? '計算期間内に終わらない' : `${(result.drainMin / 60).toFixed(1)} 時間`}</strong>
+              {'　'}最大放流量 <strong>{result.routing.maxOutflowM3s.toFixed(3)} m³/s</strong>　オリフィス <strong>{result.orifice.widthM.toFixed(3)} m 角</strong>
+              {'　'}降雨終了後の排水時間 <strong>{result.drainMin === null ? '計算期間内に終わらない' : `${(result.drainMin / 60).toFixed(1)} 時間`}</strong>
             </p>
           )}
         </>

@@ -112,7 +112,7 @@ describe('従来モード', () => {
     change(screen.getByDisplayValue('茨城県'), 'chiba')
     change(screen.getByLabelText(/^不浸透域の面積/), '1')
     change(screen.getByLabelText(/^許容放流量/), '0.05')
-    fireEvent.click(screen.getByLabelText(/浸透施設の効果を見込む/))
+    fireEvent.click(screen.getByLabelText(/^浸透施設の効果を見込む/))
     expect(screen.getByText(/未入力のため、浸透施設の効果を見込んでいません/)).toBeTruthy()
     change(screen.getByLabelText('浸透処理面積のうち不浸透域 (ha)'), '0.5')
     change(screen.getByLabelText(/^飽和透水係数/), '0.1')
@@ -136,13 +136,35 @@ describe('従来モード', () => {
     expect(screen.getByText(/オンサイト貯留施設の効果: 洪水調節容量/)).toBeTruthy()
     expect(screen.queryByLabelText('1行目 流入先')).toBeNull()
 
-    fireEvent.click(screen.getByLabelText(/浸透施設の効果を見込む/))
+    fireEvent.click(screen.getByLabelText(/^浸透施設の効果を見込む/))
     change(screen.getByLabelText('集水面積のうち浸透処理する不浸透域 (ha)'), '0.3')
     change(screen.getByLabelText(/^飽和透水係数/), '0.1')
     change(screen.getByLabelText('3行目 流入先'), 'onsite')
     change(screen.getByLabelText('3行目 数量'), '2000')
     expect(screen.getByText(/浸透施設の効果: 洪水調節容量/)).toBeTruthy()
   })
+})
+
+it('砕石空隙貯留浸透施設を入力すると洪水調節容量が減り、集水面積の重複はエラーになる', () => {
+  render(<App />)
+  change(screen.getByDisplayValue('茨城県'), 'chiba')
+  change(screen.getByLabelText(/^不浸透域の面積/), '1')
+  change(screen.getByLabelText(/^許容放流量/), '0.05')
+  fireEvent.click(screen.getByLabelText(/砕石空隙貯留浸透施設の効果を見込む/))
+  expect(screen.getByText(/未入力のため、砕石空隙貯留浸透施設の効果を見込んでいません/)).toBeTruthy()
+  change(screen.getByLabelText('砕石空隙貯留の集水面積のうち不浸透域 (ha)'), '0.4')
+  change(screen.getByLabelText('砕石部の設置面積 (m²)'), '1500')
+  change(screen.getByLabelText(/^砕石部の飽和透水係数/), '0.1')
+  const effect = () => screen.getByText(/砕石空隙貯留浸透施設の効果: 洪水調節容量/).textContent!
+  const [before, after] = effect().match(/[\d,]+(?= m³)/g)!.map((x) => Number(x.replace(',', '')))
+  expect(after).toBeLessThan(before)
+  change(screen.getByLabelText('オリフィス付き排水人孔'), 'yes')
+  expect(screen.getByLabelText(/^砕石部の許容放流量/)).toBeTruthy()
+
+  fireEvent.click(screen.getByLabelText(/オンサイト貯留施設の効果を見込む/))
+  change(screen.getByLabelText('集水面積のうち不浸透域 (ha)'), '0.7')
+  change(screen.getByLabelText(/^貯留面積/), '3000')
+  expect(screen.getByText(/集水面積（不浸透域）の合計が不浸透域の面積を超えています/)).toBeTruthy()
 })
 
 it('千葉県では放流管の口径を計算し、茨城県では表示しない', () => {

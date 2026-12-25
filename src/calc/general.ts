@@ -15,6 +15,7 @@ import {
   calcInfiltration, defaultInfiltrationInput, infiltrationFlows,
   type InfiltrationInput, type InfiltrationResult, type ZoneFlows,
 } from './infiltration'
+import { calcGravel, defaultGravelInput, gravelMissing, type GravelInput, type GravelResult } from './gravel'
 import { calcOnsite, defaultOnsiteInput, onsiteMissing, type OnsiteInput, type OnsiteResult } from './onsite'
 
 export interface GeneralInput {
@@ -32,6 +33,7 @@ export interface GeneralInput {
   orificeCoeff: number
   infiltration: InfiltrationInput // 厳密計算法でのみ見込む
   onsite: OnsiteInput             // 同上
+  gravel: GravelInput             // 同上（砕石空隙貯留浸透施設）
 }
 
 export type StorageMethod = 'exact' | 'simplified'
@@ -40,7 +42,7 @@ export type StorageMethod = 'exact' | 'simplified'
 export interface ExactResult {
   concentrationTimeMin: number
   rain: number[]
-  flows: number[]                 // 降雨時間ごとの流出量（浸透施設の効果を見込み、オンサイト貯留の前の値）
+  flows: number[]                 // 降雨時間ごとの流出量（浸透施設の効果を見込み、オンサイト貯留・砕石空隙貯留の前の値）
   orifice: RectOrifice | null     // null = 洪水調節が不要
   autoSized: boolean
   routing: RoutingResult
@@ -49,6 +51,8 @@ export interface ExactResult {
   peakInflowM3s: number           // 調整池への最大流入量（浸透施設とオンサイト貯留施設の効果を見込んだ値）
   infiltration: InfiltrationEffect | null
   onsite: OnsiteEffect | null
+  gravel: GravelEffect | null
+  directFlows: number[]           // 調整池へ直接流入する区域の流出量
 }
 
 export interface InfiltrationZone {
@@ -65,8 +69,14 @@ export interface InfiltrationEffect {
 
 export interface OnsiteEffect {
   design: OnsiteResult
-  directFlows: number[]           // 調整池へ直接流入する区域の流出量
   peakInflowWithoutM3s: number    // オンサイト貯留施設がない場合
+  floodStorageWithoutM3: number
+}
+
+export interface GravelEffect {
+  design: GravelResult
+  flows: number[]                 // 集水区域の流出量
+  peakInflowWithoutM3s: number    // 砕石空隙貯留浸透施設がない場合
   floodStorageWithoutM3: number
 }
 
@@ -104,6 +114,7 @@ export const defaultGeneralInput = (): GeneralInput => ({
   storageMethod: 'exact', orificeWidthM: 0, orificeHeightM: 0, orificeCount: 1, orificeCoeff: ORIFICE_COEFF_DEFAULT,
   infiltration: defaultInfiltrationInput(),
   onsite: defaultOnsiteInput(),
+  gravel: defaultGravelInput(),
 })
 
 const storageOf = (r: RoutingResult) => Math.max(0, Math.ceil(r.maxVolumeM3 - 1e-6))
@@ -126,6 +137,7 @@ function calcExact(p: {
   runoff: number; areaHa: number; tc: number; allowableM3s: number; sedimentM3: number
   direct: Zone                  // 調整池へ直接流入する区域
   onsite: Zone | null           // オンサイト貯留施設を経由する区域
+  gravel: Zone | null           // 砕石空隙貯留浸透施設を経由する区域
 }): ExactResult {
   const { input, structure, tc, runoff, areaHa } = p
   const rain = rearConcentratedRain(p.coeff, tc)
@@ -161,41 +173,59 @@ function calcExact(p: {
 
   const direct = zoneRunoff(rain, p.direct)
   const onsiteRunoff = p.onsite && zoneRunoff(rain, p.onsite)
-  const flows = onsiteRunoff ? add(direct.flows, onsiteRunoff.flows) : direct.flows
+  const gravelRunoff = p.gravel && zoneRunoff(rain, p.gravel)
+  const flows = [onsiteRunoff, gravelRunoff].reduce((s, z) => (z ? add(s, z.flows) : s), direct.flows)
+  const specificDischarge = p.allowableM3s / areaHa
 
   const onsiteDesign = p.onsite && onsiteRunoff ? calcOnsite({
     input: input.onsite, areaHa: p.onsite.areaHa, runoff: p.onsite.runoff,
-    rain, tc, inflow: hydrograph(onsiteRunoff.flows, tc), specificDischarge: p.allowableM3s / areaHa,
+    rain, tc, inflow: hydrograph(onsiteRunoff.flows, tc), specificDischarge,
   }) : null
-  const directInflow = hydrograph(direct.flows, tc)
-  const pond = solve(onsiteDesign ? add(directInflow, onsiteDesign.routing.outflow) : directInflow)
+  const gravelDesign = p.gravel && gravelRunoff ? calcGravel({
+    input: input.gravel, areaHa: p.gravel.areaHa, runoff: p.gravel.runoff,
+    rain, tc, inflow: hydrograph(gravelRunoff.flows, tc), specificDischarge,
+  }) : null
+  // 調整池への流入量。効果の比較のため、施設ごとに見込まない場合も計算する
+  const pondInflow = (useOnsite: boolean, useGravel: boolean) => {
+    let q = hydrograph(direct.flows, tc)
+    if (onsiteRunoff && onsiteDesign) q = add(q, useOnsite ? onsiteDesign.routing.outflow : hydrograph(onsiteRunoff.flows, tc))
+    if (gravelRunoff && gravelDesign) q = add(q, useGravel ? gravelDesign.routing.outflow : hydrograph(gravelRunoff.flows, tc))
+    return q
+  }
+  const pond = solve(pondInflow(true, true))
 
   const zones = [
     { onsite: false, design: p.direct.infiltration, flows: direct.split },
     { onsite: true, design: p.onsite?.infiltration ?? null, flows: onsiteRunoff?.split ?? null },
   ].filter((z): z is InfiltrationZone => z.design !== null && z.flows !== null)
 
-  // 効果の比較用: 流出抑制施設がない場合と、オンサイト貯留施設だけがない場合
-  const withoutOnsite = onsiteDesign ? solve(hydrograph(flows, tc)) : pond
+  const withoutOnsite = onsiteDesign ? solve(pondInflow(false, true)) : pond
+  const withoutGravel = gravelDesign ? solve(pondInflow(true, false)) : pond
+  const infiltrationOnly = !gravelDesign ? withoutOnsite : !onsiteDesign ? withoutGravel : solve(pondInflow(false, false))
   return {
-    concentrationTimeMin: tc, rain, flows, ...pond,
+    concentrationTimeMin: tc, rain, flows, directFlows: direct.flows, ...pond,
     sedimentDepthM, highWaterDepthM: sedimentDepthM + pond.routing.maxDepthM,
     infiltration: zones.length > 0 ? {
       zones,
       floodStorageWithoutM3: storageOf(solve(hydrograph(rain.map((r) => calcPeakFlow(runoff, r, areaHa)), tc)).routing),
-      floodStorageWithM3: storageOf(withoutOnsite.routing),
+      floodStorageWithM3: storageOf(infiltrationOnly.routing),
     } : null,
     onsite: onsiteDesign ? {
-      design: onsiteDesign, directFlows: direct.flows,
+      design: onsiteDesign,
       peakInflowWithoutM3s: withoutOnsite.peakInflowM3s,
       floodStorageWithoutM3: storageOf(withoutOnsite.routing),
+    } : null,
+    gravel: gravelDesign && gravelRunoff ? {
+      design: gravelDesign, flows: gravelRunoff.flows,
+      peakInflowWithoutM3s: withoutGravel.peakInflowM3s,
+      floodStorageWithoutM3: storageOf(withoutGravel.routing),
     } : null,
   }
 }
 
-// 流域を、調整池へ直接流入する区域とオンサイト貯留施設を経由する区域に分け、それぞれの浸透施設の効果を求める
+// 流域を、調整池へ直接流入する区域と、オンサイト貯留施設・砕石空隙貯留浸透施設を経由する区域に分け、それぞれの浸透施設の効果を求める
 function calcZones(input: GeneralInput, standard: GeneralStandard, areas: number[], runoffFactor: number): {
-  direct: Zone; onsite: Zone | null; error: string | null; warnings: string[]
+  direct: Zone; onsite: Zone | null; gravel: Zone | null; error: string | null; warnings: string[]
 } {
   const { surfaces } = standard
   const warnings: string[] = []
@@ -204,7 +234,7 @@ function calcZones(input: GeneralInput, standard: GeneralStandard, areas: number
     const sum = surfaces.reduce((s, c, i) => s + c.runoff * zoneAreas[i], 0)
     return { areaHa, runoff: areaHa > 1e-9 ? (sum / areaHa) * runoffFactor : 0, infiltration }
   }
-  const fail = (error: string) => ({ direct: zone(areas, null), onsite: null, error, warnings })
+  const fail = (error: string) => ({ direct: zone(areas, null), onsite: null, gravel: null, error, warnings })
 
   const missing = input.onsite.enabled ? onsiteMissing(input.onsite) : []
   if (missing.length > 0) warnings.push(`${missing.join('、')}が未入力のため、オンサイト貯留施設の効果を見込んでいません。`)
@@ -212,7 +242,16 @@ function calcZones(input: GeneralInput, standard: GeneralStandard, areas: number
   const catchment = surfaces.map((s) => (useOnsite ? input.onsite.catchment[s.key] ?? 0 : 0))
   const over = surfaces.find((_, i) => catchment[i] > areas[i] + 1e-9)
   if (over) return fail(`オンサイト貯留施設の集水面積（${over.label}）が${over.label}の面積を超えています。`)
-  const directAreas = areas.map((a, i) => Math.max(0, a - catchment[i]))
+
+  const gravelLack = input.gravel.enabled ? gravelMissing(input.gravel) : []
+  if (gravelLack.length > 0) warnings.push(`砕石空隙貯留の${gravelLack.join('、')}が未入力のため、砕石空隙貯留浸透施設の効果を見込んでいません。`)
+  const useGravel = input.gravel.enabled && gravelLack.length === 0
+  const gravelAreas = surfaces.map((s) => (useGravel ? input.gravel.catchment[s.key] ?? 0 : 0))
+  const gravelOver = surfaces.find((_, i) => catchment[i] + gravelAreas[i] > areas[i] + 1e-9)
+  if (gravelOver) {
+    return fail(`${useOnsite ? 'オンサイト貯留施設と' : ''}砕石空隙貯留浸透施設の集水面積（${gravelOver.label}）${useOnsite ? 'の合計' : ''}が${gravelOver.label}の面積を超えています。`)
+  }
+  const directAreas = areas.map((a, i) => Math.max(0, a - catchment[i] - gravelAreas[i]))
 
   const { facilities } = input.infiltration
   const treatedHa = (t: Record<string, number>) => surfaces.reduce((s, c) => s + (t[c.key] ?? 0), 0)
@@ -225,7 +264,7 @@ function calcZones(input: GeneralInput, standard: GeneralStandard, areas: number
     ? calcInfiltration(onsitePart, surfaces, catchment, runoffFactor, 'オンサイト貯留施設の集水区域の') : none
   // 施設をすべてオンサイト側に置いたときは、調整池側の未入力を警告しない
   const directInf = isUsed(directPart) || !(useOnsite && isUsed(onsitePart))
-    ? calcInfiltration(directPart, surfaces, directAreas, runoffFactor, useOnsite ? '調整池へ直接流入する区域の' : '') : none
+    ? calcInfiltration(directPart, surfaces, directAreas, runoffFactor, useOnsite || useGravel ? '調整池へ直接流入する区域の' : '') : none
   const error = directInf.error ?? onsiteInf.error
   if (error) return fail(error)
   if (input.infiltration.enabled && !useOnsite && onsitePart.facilities.some((f) => f.quantity > 0)) {
@@ -234,6 +273,7 @@ function calcZones(input: GeneralInput, standard: GeneralStandard, areas: number
   return {
     direct: zone(directAreas, directInf.result),
     onsite: useOnsite ? zone(catchment, onsiteInf.result) : null,
+    gravel: useGravel ? zone(gravelAreas, null) : null,
     error: null,
     warnings: [...new Set([...warnings, ...directInf.warnings, ...onsiteInf.warnings])],
   }
@@ -284,7 +324,7 @@ export function calcGeneral(p: {
 
   const exact = zones ? calcExact({
     input, structure: p.structure, coeff, runoff, areaHa: area, tc: p.concentrationTimeMin,
-    allowableM3s: p.allowableDischargeM3s, sedimentM3, direct: zones.direct, onsite: zones.onsite,
+    allowableM3s: p.allowableDischargeM3s, sedimentM3, direct: zones.direct, onsite: zones.onsite, gravel: zones.gravel,
   }) : null
   const flood = exact ? {
     ...simplified,
@@ -317,9 +357,10 @@ export function calcGeneral(p: {
     warnings.push('手引の標準は厳密計算法（後方集中型・24時間）です。簡便式の適用の可否を河川管理者と事前に協議してください。')
     if (input.infiltration.enabled) warnings.push('簡便式では浸透施設の効果を見込みません。')
     if (input.onsite.enabled) warnings.push('簡便式ではオンサイト貯留施設の効果を見込みません。')
+    if (input.gravel.enabled) warnings.push('簡便式では砕石空隙貯留浸透施設の効果を見込みません。')
   }
   if (exact) {
-    warnings.push(...(zones?.warnings ?? []), ...(exact.onsite?.design.warnings ?? []))
+    warnings.push(...(zones?.warnings ?? []), ...(exact.onsite?.design.warnings ?? []), ...(exact.gravel?.design.warnings ?? []))
     if (p.concentrationTimeMin < 10) warnings.push('洪水到達時間が 10 分未満です。手引の解説では 10 分を最小値としています。')
     if (exact.highWaterDepthM > p.structure.waterDepthM + 0.005) {
       warnings.push(`最高水位（池底から ${exact.highWaterDepthM.toFixed(2)} m）が設計水深 ${p.structure.waterDepthM.toFixed(2)} m を超えています。③構造設計で池の寸法を見直してください。必要貯留量は池の寸法に応じて再計算されます。`)
