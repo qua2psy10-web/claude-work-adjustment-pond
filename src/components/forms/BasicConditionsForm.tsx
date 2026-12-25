@@ -21,8 +21,8 @@ export function BasicConditionsForm({ value, standard, onChange }: Props) {
   return (
     <div className="space-y-6">
       <h2 className="text-base font-semibold text-gray-700">基本条件</h2>
-      <div className="grid grid-cols-2 gap-4">
-        <div className="col-span-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="sm:col-span-2">
           <label className="block text-sm font-medium text-gray-700 mb-1">案件名</label>
           <input
             type="text"
@@ -32,7 +32,7 @@ export function BasicConditionsForm({ value, standard, onChange }: Props) {
             placeholder="例: ○○団地調整池設計"
           />
         </div>
-        <div className="col-span-2">
+        <div className="sm:col-span-2">
           <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="basis">適用基準</label>
           <select
             id="basis"
@@ -70,7 +70,7 @@ export function BasicConditionsForm({ value, standard, onChange }: Props) {
             ))}
           </select>
         </div>
-        <div className="col-span-2">
+        <div className="sm:col-span-2">
           <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="rainfall-region">降雨強度式の地域</label>
           <select
             id="rainfall-region"

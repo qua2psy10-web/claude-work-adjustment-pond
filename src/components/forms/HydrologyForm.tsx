@@ -13,7 +13,7 @@ interface Props {
 
 function ResultRow({ label, value, unit }: { label: string; value: string; unit: string }) {
   return (
-    <div className="flex justify-between items-center py-2 border-b border-gray-100 text-sm">
+    <div className="flex justify-between gap-3 items-center py-2 border-b border-gray-100 text-sm">
       <span className="text-gray-600">{label}</span>
       <span className="font-mono font-medium">{value} <span className="text-gray-400 text-xs">{unit}</span></span>
     </div>
@@ -29,13 +29,14 @@ export function HydrologyForm({ value, basic, result, forest, general, onChange 
   return (
     <div className="space-y-6">
       <h2 className="text-base font-semibold text-gray-700">水文計算</h2>
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <div className="space-y-4">
           <h3 className="text-sm font-medium text-gray-600">入力値</h3>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">到達時間 (分)</label>
             <input
               type="number"
+              inputMode="numeric"
               min={5}
               max={360}
               step={1}

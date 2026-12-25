@@ -18,7 +18,7 @@ interface Props {
 
 const PHASES: [ForestPhase, string][] = [['before', '開発前'], ['during', '開発中'], ['after', '開発後']]
 const inputCls = 'w-full border border-gray-300 rounded px-3 py-2 text-sm'
-const cellCls = 'w-20 border border-gray-300 rounded px-2 py-1 text-sm text-right'
+const cellCls = 'w-[4.5rem] lg:w-20 border border-gray-300 rounded px-2 py-1 text-sm text-right'
 
 function Field({ label, note, children }: { label: string; note?: string; children: ReactNode }) {
   return (
@@ -53,7 +53,7 @@ export function ForestForm({ value, prefecture, result, errors, onChange }: Prop
         <p className="text-xs text-gray-500 mt-1">準拠: {standard.title}</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="浸透能の区分" note="変更すると流出係数を既定値に戻します">
           <select value={value.permeability} className={inputCls}
             onChange={(e) => {
@@ -66,11 +66,11 @@ export function ForestForm({ value, prefecture, result, errors, onChange }: Prop
       </div>
 
       <div className="overflow-x-auto">
-        <table className="text-sm">
+        <table className="stack-table text-sm [--cols:3]">
           <thead className="text-gray-600">
             <tr>
               <th rowSpan={2} className="text-left font-medium pr-4">地表状態</th>
-              <th rowSpan={2} className="font-medium px-3">基準の<br />流出係数</th>
+              <th rowSpan={2} className="font-medium px-2 lg:px-3">基準の<br />流出係数</th>
               {PHASES.map(([p, l]) => <th key={p} colSpan={2} className="font-medium px-3">{l}</th>)}
             </tr>
             <tr>
@@ -83,14 +83,14 @@ export function ForestForm({ value, prefecture, result, errors, onChange }: Prop
           <tbody>
             {COVERS.map((k) => (
               <tr key={k}>
-                <td className="pr-4 py-1 text-gray-700 whitespace-nowrap">{COVER_LABELS[k]}</td>
-                <td className="px-3 text-center text-gray-500 whitespace-nowrap">{range(k)}</td>
+                <td className="pr-4 py-1 text-gray-700 lg:whitespace-nowrap max-md:font-medium max-md:col-span-2 max-md:self-start">{COVER_LABELS[k]}</td>
+                <td data-label="基準の流出係数" className="px-2 lg:px-3 text-center text-gray-500 whitespace-nowrap">{range(k)}</td>
                 {PHASES.flatMap(([p, l]) => [
-                  <td key={`${p}a`} className="px-1 py-1">
+                  <td key={`${p}a`} data-label={`${l} 面積`} className="px-1 py-1 max-md:row-start-2">
                     <NumberInput step={0.01} aria-label={`${l} ${COVER_LABELS[k]} 面積`} className={cellCls}
                       value={value.areas[p][k]} onChange={(n) => setCell('areas', p, k, n)} />
                   </td>,
-                  <td key={`${p}f`} className="px-1 py-1">
+                  <td key={`${p}f`} data-label={`${l} 係数`} className="px-1 py-1 max-md:row-start-3">
                     <NumberInput max={1} step={0.05} aria-label={`${l} ${COVER_LABELS[k]} 流出係数`} className={cellCls}
                       value={value.coefficients[p][k]} onChange={(n) => setCell('coefficients', p, k, n)} />
                   </td>,
@@ -98,11 +98,11 @@ export function ForestForm({ value, prefecture, result, errors, onChange }: Prop
               </tr>
             ))}
             <tr className="border-t border-gray-300 font-medium">
-              <td className="py-1">合計／平均</td>
+              <td className="py-1 max-md:col-span-3">合計／平均</td>
               <td />
-              {PHASES.flatMap(([p]) => [
-                <td key={`${p}a`} className="px-3 text-right font-mono">{sumAreas(value.areas[p]).toFixed(3)}</td>,
-                <td key={`${p}f`} className="px-3 text-right font-mono">{result ? result.runoff[p].toFixed(3) : '－'}</td>,
+              {PHASES.flatMap(([p, l]) => [
+                <td key={`${p}a`} data-label={`${l} 面積`} className="max-md:row-start-2 px-2 lg:px-3 text-right font-mono">{sumAreas(value.areas[p]).toFixed(3)}</td>,
+                <td key={`${p}f`} data-label={`${l} 係数`} className="max-md:row-start-3 px-2 lg:px-3 text-right font-mono">{result ? result.runoff[p].toFixed(3) : '－'}</td>,
               ])}
             </tr>
           </tbody>
@@ -110,7 +110,7 @@ export function ForestForm({ value, prefecture, result, errors, onChange }: Prop
         <p className="text-xs text-gray-500 mt-2">既定の係数は安全側（開発前は下限値、開発中・開発後は上限値）です。</p>
       </div>
 
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
         <Field label="下流地点の流下能力 (m³/s)" note="流下能力が不足する地点がある場合のみ">
           <Num value={value.downstreamCapacityM3s} step={0.01} onChange={(n) => set('downstreamCapacityM3s', n)} />
         </Field>
