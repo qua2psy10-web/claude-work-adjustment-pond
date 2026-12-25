@@ -15,7 +15,7 @@ import type { ForestDesign } from '../calc/forest'
 import { XYChart, PondSection } from './charts'
 import { ForestBasinPage, ForestSpillwaySection } from './ForestSections'
 import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
-import { ExactCharts, ExactDischargeSection, ExactStorageBody, ExactTablePages, InfiltrationPage, OnsitePage, onsiteSection, onsiteTableOffset, orificeLabel } from './ExactSections'
+import { ExactCharts, ExactDischargeSection, ExactStorageBody, ExactTablePages, GravelPage, InfiltrationPage, OnsitePage, appendixNo, gravelSection, onsiteSection, tableOffset, orificeLabel } from './ExactSections'
 
 // Noto Sans JP（publicディレクトリにバンドル）で日本語フォントを登録
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
@@ -177,8 +177,9 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   // 条件が入力済みなら 2.1 流域条件のページが加わる
   const infiltration = exact?.infiltration ?? null
   const onsite = exact?.onsite ?? null
-  // 浸透施設・オンサイト貯留施設を見込む場合は、それぞれの節（1ページ）が 2.1 の後に加わる
-  const extra = (design ? 1 : 0) + (infiltration ? 1 : 0) + (onsite ? 1 : 0)
+  const gravel = exact?.gravel ?? null
+  // 浸透施設・オンサイト貯留施設・砕石空隙貯留浸透施設を見込む場合は、それぞれの節（1ページ）が 2.1 の後に加わる
+  const extra = (design ? 1 : 0) + (infiltration ? 1 : 0) + (onsite ? 1 : 0) + (gravel ? 1 : 0)
   const basinTitle = fr ? '2.1 流域条件及び許容放流量' : '2.1 流域条件及び設計堆砂量'
   const sec = (n: number) => `2.${n + extra}`
 
@@ -242,6 +243,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         {design && <View style={styles.tocRow}><Text style={styles.tocSection}>{basinTitle}</Text><Text style={styles.tocPage}>2</Text></View>}
         {infiltration && <View style={styles.tocRow}><Text style={styles.tocSection}>2.2 浸透施設</Text><Text style={styles.tocPage}>3</Text></View>}
         {exact && onsite && <View style={styles.tocRow}><Text style={styles.tocSection}>2.{onsiteSection(exact)} オンサイト貯留施設</Text><Text style={styles.tocPage}>{onsiteSection(exact) + 1}</Text></View>}
+        {exact && gravel && <View style={styles.tocRow}><Text style={styles.tocSection}>2.{gravelSection(exact)} 砕石空隙貯留浸透施設</Text><Text style={styles.tocPage}>{gravelSection(exact) + 1}</Text></View>}
         <View style={styles.tocRow}><Text style={styles.tocSection}>{sec(1)} 必要調節容量</Text><Text style={styles.tocPage}>{2 + extra}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>{sec(2)} ハイドログラフ及び貯留量曲線</Text><Text style={styles.tocPage}>{3 + extra}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocChapter}>3章 貯留施設</Text><Text style={styles.tocPage}>{4 + extra}</Text></View>
@@ -252,7 +254,8 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         {outlet && <View style={styles.tocRow}><Text style={styles.tocSection}>4.3 放流管</Text><Text style={styles.tocPage}>{5 + extra + split}</Text></View>}
         <View style={styles.tocRow}><Text style={styles.tocChapter}>5章 総括表</Text><Text style={styles.tocPage}>{6 + extra + split}</Text></View>
         {exact && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表 貯留追跡計算結果</Text><Text style={styles.tocPage}>{7 + extra + split}</Text></View>}
-        {exact && onsite && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表2 オンサイト貯留施設の貯留追跡計算結果</Text><Text style={styles.tocPage}>{7 + extra + split + onsiteTableOffset(exact)}</Text></View>}
+        {exact && onsite && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表2 オンサイト貯留施設の貯留追跡計算結果</Text><Text style={styles.tocPage}>{7 + extra + split + tableOffset(exact, 'onsite')}</Text></View>}
+        {exact && gravel && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表{appendixNo(exact, 'gravel')} 砕石空隙貯留浸透施設の貯留追跡計算結果</Text><Text style={styles.tocPage}>{7 + extra + split + tableOffset(exact, 'gravel')}</Text></View>}
       </Page>
 
       {/* ============ 1章 設計条件 ============ */}
@@ -288,7 +291,10 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
       )}
       {general && exact && infiltration && <InfiltrationPage general={general} exact={exact} pageNo={3} />}
       {general && exact && onsite && (
-        <OnsitePage general={general} exact={exact} pageNo={onsiteSection(exact) + 1} appendixPage={7 + extra + split + onsiteTableOffset(exact)} />
+        <OnsitePage general={general} exact={exact} pageNo={onsiteSection(exact) + 1} appendixPage={7 + extra + split + tableOffset(exact, 'onsite')} />
+      )}
+      {general && exact && gravel && (
+        <GravelPage general={general} exact={exact} pageNo={gravelSection(exact) + 1} appendixPage={7 + extra + split + tableOffset(exact, 'gravel')} />
       )}
       <Page size="A4" style={styles.page}>
         <PageChrome pageNo={2 + extra} />
@@ -633,9 +639,13 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
             <ItemRow item="オンサイト貯留施設の貯留量" unit="m³" value={onsite.design.storageM3.toLocaleString()}
               note={`水深 ${f3(onsite.design.depthM)} m　放流量 ${f3(onsite.design.routing.maxOutflowM3s)} m³/s`} />
           )}
-          {exact && (infiltration || onsite) && (
+          {gravel && (
+            <ItemRow item="砕石空隙貯留の設計貯留量" unit="m³" value={Math.floor(gravel.design.capacityM3 + 1e-6).toLocaleString()}
+              note={`最大貯留量 ${gravel.design.storageM3.toLocaleString()} m³　設計浸透量 ${f1(gravel.design.designM3h)} m³/h`} />
+          )}
+          {exact && (infiltration || onsite || gravel) && (
             <ItemRow item="調整池への最大流入量" unit="m³/s" value={f3(exact.peakInflowM3s)}
-              note={`${[infiltration && '浸透施設', onsite && 'オンサイト貯留'].filter(Boolean).join('・')}の効果を見込む`} />
+              note={`${[infiltration && '浸透施設', onsite && 'オンサイト貯留', gravel && '砕石空隙貯留'].filter(Boolean).join('・')}の効果を見込む`} />
           )}
           <ItemRow item={exact ? '最高水位となる時刻' : '臨界継続時間'} unit="min" value={hydrologyResult ? String(hydrologyResult.criticalDurationMin) : '－'} />
           <ItemRow item="必要貯留量 V（堆砂量を含む）" unit="m³" value={hydrologyResult ? fi(hydrologyResult.requiredStorageM3) : '－'} />

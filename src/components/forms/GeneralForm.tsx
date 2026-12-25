@@ -4,6 +4,7 @@ import { DAM_TYPE_LABELS, type DamType } from '../../standards/forest'
 import { GENERAL_STANDARDS } from '../../standards/general'
 import { InfiltrationForm } from './InfiltrationForm'
 import { OnsiteForm } from './OnsiteForm'
+import { GravelForm } from './GravelForm'
 import type { GeneralInput, GeneralResult, StorageMethod } from '../../calc/general'
 
 interface Props {
@@ -99,6 +100,7 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
             value={value.infiltration}
             surfaces={standard.surfaces}
             onsite={value.onsite.enabled}
+            separated={value.onsite.enabled || value.gravel.enabled}
             results={result?.exact?.infiltration?.zones.map((z) => z.design) ?? []}
             onChange={(v) => set('infiltration', v)}
           />
@@ -108,6 +110,12 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
             infiltration={value.infiltration.enabled}
             result={result?.exact?.onsite?.design ?? null}
             onChange={(v) => set('onsite', v)}
+          />
+          <GravelForm
+            value={value.gravel}
+            surfaces={standard.surfaces}
+            result={result?.exact?.gravel?.design ?? null}
+            onChange={(v) => set('gravel', v)}
           />
         </>
       )}
@@ -133,11 +141,17 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
               （オンサイトの貯留量 {result.exact.onsite.design.storageM3.toLocaleString()} m³）
             </div>
           )}
+          {result.exact?.gravel && (
+            <div>
+              砕石空隙貯留浸透施設の効果: 洪水調節容量 {result.exact.gravel.floodStorageWithoutM3.toLocaleString()} m³ → <strong>{result.floodStorageM3.toLocaleString()} m³</strong>
+              （空隙の貯留量 {result.exact.gravel.design.storageM3.toLocaleString()} m³）
+            </div>
+          )}
           {result.exact?.orifice && (
             <div>
               オリフィス: <strong>{result.exact.orifice.widthM.toFixed(3)} × {result.exact.orifice.heightM.toFixed(3)} m</strong>
               {result.exact.orifice.count > 1 && ` × ${result.exact.orifice.count} 個`}{result.exact.autoSized && '（自動設定）'}
-              　最大放流量: <strong>{result.exact.routing.maxOutflowM3s.toFixed(3)} m³/s</strong>
+              {'　'}最大放流量: <strong>{result.exact.routing.maxOutflowM3s.toFixed(3)} m³/s</strong>
             </div>
           )}
           {result.spillway && <div>余水吐の設計流量: <strong>{result.spillway.dischargeM3s.toFixed(3)} m³/s</strong>（1/{result.spillway.returnPeriod} 年確率 × {result.spillway.factor}、越流水深 {result.spillway.headM.toFixed(2)} m）</div>}

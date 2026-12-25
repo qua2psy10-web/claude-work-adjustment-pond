@@ -115,6 +115,47 @@ export function routeStorage(p: {
   return { rows, ...max, outflow }
 }
 
+// 貯留浸透モデル（手引の解説 5-3(3)）。放流口がなく、浸透だけで排水する施設の追跡計算
+//   満杯まで: dS/dt = Qi − Q(H)　　満杯後: Qo = Qi − Q
+export function routeInfiltrationStorage(p: {
+  rain: number[]; tc: number
+  inflow: number[]
+  capacityM3: number
+  depthAt: (volumeM3: number) => number
+  infiltrationAt: (depthM: number) => number    // 湛水深 → 浸透量 (m³/s)
+}): { routing: RoutingResult; infiltrationRows: number[]; maxInfiltrationM3s: number } {
+  const { rain, tc, inflow, capacityM3: full, depthAt } = p
+  const sub = substeps(tc)
+  const dtSec = (tc / sub) * 60
+  const q = (v: number) => p.infiltrationAt(depthAt(v))
+  const clamp = (v: number) => Math.min(full, Math.max(0, v))
+  const rows: RoutingRow[] = [{ t: 0, rainMmhr: 0, inflowM3s: 0, outflowM3s: 0, depthM: 0, volumeM3: 0 }]
+  const infiltrationRows = [0]
+  const outflow = [0]
+  const max = { maxOutflowM3s: 0, maxDepthM: 0, maxVolumeM3: 0, maxTimeMin: 0, maxOverflowM3s: 0 }
+  let v = 0, maxInfiltrationM3s = 0
+
+  for (let s = 1; s < inflow.length; s++) {
+    const t = (s * tc) / sub
+    const qi = (inflow[s - 1] + inflow[s]) / 2
+    const capacity = (q(v) + q(clamp(v + dtSec * (qi - q(v))))) / 2
+    const raw = v + dtSec * (qi - capacity)
+    const next = clamp(raw)
+    const infiltrated = raw < 0 ? qi + v / dtSec : capacity      // たまっている分より多くは浸透しない
+    const overflow = v >= full && next >= full ? Math.max(0, inflow[s] - q(full)) : Math.max(0, raw - full) / dtSec
+    v = next
+    outflow.push(overflow)
+    maxInfiltrationM3s = Math.max(maxInfiltrationM3s, infiltrated)
+    max.maxOverflowM3s = Math.max(max.maxOverflowM3s, overflow)
+    if (v > max.maxVolumeM3) Object.assign(max, { maxVolumeM3: v, maxDepthM: depthAt(v), maxTimeMin: t })
+    if (s % sub === 0) {
+      rows.push({ t, rainMmhr: rain[s / sub - 1] ?? 0, inflowM3s: inflow[s], outflowM3s: overflow, depthM: depthAt(v), volumeM3: v })
+      infiltrationRows.push(infiltrated)
+    }
+  }
+  return { routing: { rows, ...max, outflow }, infiltrationRows, maxInfiltrationM3s }
+}
+
 // 調節が不要な場合（流入量がそのまま流れる）の時系列
 export function passThrough(rain: number[], tc: number, inflow: number[]): RoutingResult {
   const sub = substeps(tc)

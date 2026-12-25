@@ -4,6 +4,7 @@ import type { ExactResult, GeneralDesign } from '../calc/general'
 import type { RoutingRow } from '../calc/routing'
 import { ItemHeader, ItemRow, PageChrome, styles } from './PondReportPDF'
 import { XYChart } from './charts'
+import { GRAVEL_CLOGGING_DIVISOR, GRAVEL_POROSITY, GRAVEL_SAFETY } from '../calc/gravel'
 import { CLOGGING_FACTOR, FACILITY_TYPES } from '../calc/infiltration'
 
 const f1 = (n: number) => n.toFixed(1)
@@ -19,9 +20,10 @@ export const orificeLabel = (exact: ExactResult) =>
 const Lines = ({ children }: { children: ReactNode }) => <View style={styles.calcBlock}>{children}</View>
 const L = ({ children }: { children: ReactNode }) => <Text style={styles.calcLine}>{children}</Text>
 
-// 浸透施設・オンサイト貯留施設の節番号。2.1 の後に、見込んだ施設の節が順に入る（ページ番号も節の順）
+// 浸透施設・オンサイト貯留施設・砕石空隙貯留浸透施設の節番号。2.1 の後に、見込んだ施設の節が順に入る（ページ番号も節の順）
 export const infiltrationSection = 2
 export const onsiteSection = (exact: ExactResult) => (exact.infiltration ? 3 : 2)
+export const gravelSection = (exact: ExactResult) => onsiteSection(exact) + (exact.onsite ? 1 : 0)
 
 // 必要調節容量（貯留追跡計算）の計算条件と結果
 export function ExactStorageBody({ general, exact, allowableDischargeM3s, appendixPage }: {
@@ -30,6 +32,10 @@ export function ExactStorageBody({ general, exact, allowableDischargeM3s, append
   const { result: r } = general
   const { routing, rain, concentrationTimeMin: tc } = exact
   const total = rain.reduce((s, x) => s + (x * tc) / 60, 0)
+  const via = [
+    ...(exact.onsite ? [{ name: 'オンサイト貯留施設', section: onsiteSection(exact) }] : []),
+    ...(exact.gravel ? [{ name: '砕石空隙貯留浸透施設', section: gravelSection(exact) }] : []),
+  ]
   return (
     <>
       <Text style={styles.clause}>3) 計画降雨（後方集中型）</Text>
@@ -43,7 +49,7 @@ export function ExactStorageBody({ general, exact, allowableDischargeM3s, append
       <Lines>
         <L>各降雨による流出を、底辺 2tc、頂点 Q = 1/360 ・ f ・ rk ・ A の三角形とし、これを重ね合わせる。</L>
         {exact.infiltration && <L>浸透処理区域と無処理区域に分け、浸透施設の効果を見込む（2.{infiltrationSection} による）。</L>}
-        {exact.onsite && <L>オンサイト貯留施設を経由する区域は、その放流量を流入量とする（2.{onsiteSection(exact)} による）。</L>}
+        {via.length > 0 && <L>{via.map((v) => v.name).join('・')}を経由する区域は、その流出量を流入量とする（{via.map((v) => `2.${v.section}`).join('・')} による）。</L>}
         <L>最大流入量 = {f3(exact.peakInflowM3s)} (m³/s)</L>
       </Lines>
 
@@ -81,6 +87,7 @@ export function InfiltrationPage({ general, exact, pageNo }: { general: GeneralD
   const { result: r } = general
   const d = zones[0].design
   const byZone = exact.onsite !== null      // オンサイト貯留施設と併用し、流入先の区域ごとに計算した場合
+  const others = [exact.onsite && 'オンサイト貯留施設', exact.gravel && '砕石空隙貯留浸透施設'].filter(Boolean).join('・')
   const totalM3h = zones.reduce((s, z) => s + z.design.designM3h, 0)
   const zoneName = (onsite: boolean) => (onsite ? 'オンサイト' : '調整池')
   const facilities = zones.flatMap((z) => z.design.facilities.map((f) => ({ ...f, onsite: z.onsite })))
@@ -141,7 +148,7 @@ export function InfiltrationPage({ general, exact, pageNo }: { general: GeneralD
         <ItemHeader />
         <ItemRow item="浸透処理区域　面積 A1" unit="ha" value={f3(d.treatedHa)} note={`浸透処理面積率 ${f1((d.treatedHa / r.basinAreaHa) * 100)} %`} />
         <ItemRow item="浸透処理区域　流出率 f1" unit="－" value={f3(d.treatedRunoff)} />
-        <ItemRow item="無処理区域　面積 A2" unit="ha" value={f3(d.untreatedHa)} />
+        <ItemRow item="無処理区域　面積 A2" unit="ha" value={f3(d.untreatedHa)} note={exact.gravel ? '砕石空隙貯留の集水面積を除く' : ''} />
         <ItemRow item="無処理区域　流出率 f2" unit="－" value={d.untreatedHa > 0 ? f3(d.untreatedRunoff) : '－'} last />
       </View>
       <Lines>
@@ -156,11 +163,13 @@ export function InfiltrationPage({ general, exact, pageNo }: { general: GeneralD
         <L>無処理区域　　Q2 = 1/360 ・ f2 ・ r ・ A2</L>
         {byZone
           ? <L>流入先の区域ごとの流出量 = Q1 + Q2　（オンサイト貯留施設の放流量は 2.{onsiteSection(exact)} による）</L>
-          : <L>調整池への流入量　Qi = Q1 + Q2</L>}
+          : exact.gravel
+            ? <L>調整池へ直接流入する量 = Q1 + Q2　（砕石空隙貯留浸透施設の流出量は 2.{gravelSection(exact)} による）</L>
+            : <L>調整池への流入量　Qi = Q1 + Q2</L>}
         <L>浸透施設の空隙にたまる量は見込まない。余水吐の設計流量にも浸透施設の効果は見込まない。</L>
       </Lines>
 
-      <Text style={styles.clause}>4) 流出抑制効果{byZone ? '（オンサイト貯留施設を見込む前）' : ''}</Text>
+      <Text style={styles.clause}>4) 流出抑制効果{others ? `（${others}を見込む前）` : ''}</Text>
       <EffectTable name="浸透施設" rows={[
         ['最大流入量', 'm³/s', f3(r.peakFlowM3s), f3(Math.max(...exact.flows))],
         ['総雨量に対する流出率', '－', f3(r.runoff), f3(runoffDepth(exact.flows) / total)],
@@ -272,6 +281,81 @@ export function OnsitePage({ general, exact, pageNo, appendixPage }: {
   )
 }
 
+// 砕石空隙貯留浸透施設（単位設計浸透量・設計貯留量・貯留追跡計算・調整池への効果）
+export function GravelPage({ general, exact, pageNo, appendixPage }: {
+  general: GeneralDesign; exact: ExactResult; pageNo: number; appendixPage: number
+}) {
+  if (!exact.gravel) return null
+  const { design: g, peakInflowWithoutM3s, floodStorageWithoutM3: without } = exact.gravel
+  const { input } = g
+  const { result: r } = general
+  const xMax = 2880
+  const pts = g.routing.rows.filter((x) => x.t <= xMax)
+  return (
+    <Page size="A4" style={styles.page}>
+      <PageChrome pageNo={pageNo} />
+      <Text style={styles.sectionTitle}>2.{gravelSection(exact)} 砕石空隙貯留浸透施設</Text>
+
+      <Text style={styles.clause}>1) 施設の条件</Text>
+      <View style={styles.table}>
+        <ItemHeader />
+        <ItemRow item="集水面積 A" unit="ha" value={f3(g.areaHa)} note={`流域面積の ${f1((g.areaHa / r.basinAreaHa) * 100)} %`} />
+        <ItemRow item="流出率 f" unit="－" value={f3(g.runoff)} />
+        <ItemRow item="設置面積 S" unit="m²" value={fi(input.planAreaM2)} />
+        <ItemRow item="砕石層の厚さ hs" unit="m" value={f2(input.thicknessM)} note="3～4号単粒度砕石" />
+        <ItemRow item="設計水頭 H" unit="m" value={f2(g.headM)} note={`砕石層 ${f2(input.thicknessM)} + 敷砂 ${f2(input.sandM)}`} />
+        <ItemRow item="飽和透水係数 k0" unit="m/h" value={String(input.permeabilityMh)} last />
+      </View>
+
+      <Text style={styles.clause}>2) 設計浸透量及び設計貯留量</Text>
+      <Lines>
+        <L>比浸透量 Kf = 0.014H + 1.287 = {f3(g.specificM2)} (m²)　　C = K1 × K2 × α = {CLOGGING_FACTOR} × {f1(g.groundwaterFactor)} × {f1(GRAVEL_SAFETY)} = {f3(g.factor)}</L>
+        <L>設計浸透量 Q = C × k0 × Kf × S = {g.unitM3h.toFixed(4)} × {fi(input.planAreaM2)} = {f2(g.designM3h)} (m³/h) = {(g.designM3h / 3600).toFixed(4)} (m³/s)</L>
+        <L>設計貯留量 V = S × hs × {f2(GRAVEL_POROSITY)} / {GRAVEL_CLOGGING_DIVISOR} = {f1(g.capacityM3)} (m³)　（空隙率 {GRAVEL_POROSITY * 100}%。目詰まりを見込み {GRAVEL_CLOGGING_DIVISOR} で除す）</L>
+      </Lines>
+
+      <Text style={styles.clause}>3) 貯留追跡計算{g.orifice ? '（浸透施設とオンサイト貯留の併用として扱う）' : '（貯留浸透モデル）'}</Text>
+      <Lines>
+        {g.orifice ? (
+          <>
+            <L>dV / dt = ( Qi - Q ) - Qo　（Qi ≤ Q のとき流入なし）。Qo(H) は調整池のオリフィスと同じ式による（C = {f2(g.orifice.coeff)}）。</L>
+            <L>満杯後は、あふれた分を放流量に加えて調整池に流入させる。計算過程は付表（{appendixPage} ページ）に示す。</L>
+          </>
+        ) : (
+          <>
+            <L>満杯になるまで　dV / dt = Qi - Q(H)、Qo = 0　　　満杯後　Qo = Qi - Q</L>
+            <L>満杯後の流出量は調整池に流入させる。計算過程は付表（{appendixPage} ページ）に示す。</L>
+          </>
+        )}
+      </Lines>
+      <View style={styles.table}>
+        <ItemHeader />
+        <ItemRow item="最大流入量" unit="m³/s" value={f3(g.peakInflowM3s)} />
+        {g.orifice && <ItemRow item="オリフィス寸法 b × d" unit="m" value={`${f3(g.orifice.widthM)} × ${f3(g.orifice.heightM)}`}
+          note={`${g.autoSized ? '自動設定' : '入力値'}（許容放流量 ${f3(g.allowableM3s ?? 0)} m³/s）`} />}
+        {g.orifice && <ItemRow item="オリフィスからの最大放流量" unit="m³/s" value={f3(g.routing.maxOutflowM3s)} />}
+        <ItemRow item="調整池への最大流出量" unit="m³/s" value={f3(g.peakOutflowM3s)} note={g.isFull ? '計画降雨の途中で満杯になる' : '満杯にならない'} />
+        <ItemRow item="最大貯留量" unit="m³" value={g.storageM3.toLocaleString()} note={`湛水深 ${f3(g.routing.maxDepthM)} m`} last={g.orifice !== null} />
+        {!g.orifice && <ItemRow item="降雨終了後の排水時間" unit="hr" value={g.drainMin === null ? '－' : f1(g.drainMin / 60)} note={g.drainMin === null ? '計算期間内に終わらない' : ''} last />}
+      </View>
+      <XYChart
+        height={150} xMax={xMax} xStep={360} xLabel="時刻 t (min)" yLabel="流量 (m³/s)" yFmt={(v) => v.toFixed(2)}
+        series={[
+          { label: '流入量', points: pts.map((x) => ({ x: x.t, y: x.inflowM3s })) },
+          { label: '流出量', points: pts.map((x) => ({ x: x.t, y: x.outflowM3s })), dashed: true },
+        ]}
+        legendPos="tr"
+      />
+
+      <Text style={styles.clause}>4) 調整池への効果</Text>
+      <EffectTable name="砕石空隙貯留" rows={[
+        ['調整池への最大流入量', 'm³/s', f3(peakInflowWithoutM3s), f3(exact.peakInflowM3s)],
+        ['洪水調節容量', 'm³', without.toLocaleString(), r.floodStorageM3.toLocaleString()],
+      ]} />
+    </Page>
+  )
+}
+
 // ハイドログラフ・貯留量の時間変化
 export function ExactCharts({ general, exact, allowableDischargeM3s }: {
   general: GeneralDesign; exact: ExactResult; allowableDischargeM3s: number
@@ -365,28 +449,39 @@ function tableSources(exact: ExactResult): TableSource[] {
     return z ? [{ head: '処理 Q1', values: z.flows.treated }, { head: '無処理Q2', values: z.flows.untreated }] : []
   }
   const pond = { title: '付表 貯留追跡計算結果', rows: exact.routing.rows.slice(1, n + 1), extra: split(false) }
-  if (!exact.onsite) return [pond]
-  const onsiteRows = exact.onsite.design.routing.rows.slice(1, n + 1)
+  const { onsite, gravel } = exact
+  if (!onsite && !gravel) return [pond]
+  const onsiteRows = onsite?.design.routing.rows.slice(1, n + 1) ?? []
+  const gravelRows = gravel?.design.routing.rows.slice(1, n + 1) ?? []
+  const outflowOf = (rows: RoutingRow[]) => rows.map((r) => r.outflowM3s)
   return [
-    { ...pond, extra: [{ head: '直接流入', values: exact.onsite.directFlows }, { head: 'ｵﾝｻｲﾄ', values: onsiteRows.map((r) => r.outflowM3s) }] },
-    { title: '付表2 オンサイト貯留施設の貯留追跡計算結果', rows: onsiteRows, extra: split(true) },
+    { ...pond, extra: [
+      { head: '直接流入', values: exact.directFlows },
+      ...(onsite ? [{ head: 'ｵﾝｻｲﾄ', values: outflowOf(onsiteRows) }] : []),
+      ...(gravel ? [{ head: '砕石', values: outflowOf(gravelRows) }] : []),
+    ] },
+    ...(onsite ? [{ title: `付表${appendixNo(exact, 'onsite')} オンサイト貯留施設の貯留追跡計算結果`, rows: onsiteRows, extra: split(true) }] : []),
+    ...(gravel ? [{
+      title: `付表${appendixNo(exact, 'gravel')} 砕石空隙貯留浸透施設の貯留追跡計算結果`, rows: gravelRows,
+      extra: [{ head: '浸透 Q', values: gravel.design.infiltrationRows.slice(1, n + 1) }],
+    }] : []),
   ]
 }
 
+type SubTable = 'onsite' | 'gravel'
+export const appendixNo = (exact: ExactResult, which: SubTable) => (which === 'gravel' && exact.onsite ? 3 : 2)
+
 const pagesOf = (s: TableSource) => Math.ceil(s.rows.length / (ROWS_PER_COLUMN * 2))
 
-// オンサイト貯留施設の付表が、付表の先頭から何ページ目に始まるか
-export const onsiteTableOffset = (exact: ExactResult) => pagesOf(tableSources(exact)[0])
+// 施設ごとの付表が、付表の先頭から何ページ目に始まるか
+export const tableOffset = (exact: ExactResult, which: SubTable) =>
+  tableSources(exact).slice(0, appendixNo(exact, which) - 1).reduce((s, t) => s + pagesOf(t), 0)
 
 // 付表 貯留追跡計算の数値表（1ページ2段組）
 export function ExactTablePages({ exact, firstPage }: { exact: ExactResult; firstPage: number }) {
-  const [pond, onsite] = tableSources(exact)
-  return (
-    <>
-      <TablePages source={pond} firstPage={firstPage} />
-      {onsite && <TablePages source={onsite} firstPage={firstPage + pagesOf(pond)} />}
-    </>
-  )
+  const sources = tableSources(exact)
+  const offset = (i: number) => sources.slice(0, i).reduce((s, t) => s + pagesOf(t), 0)
+  return <>{sources.map((s, i) => <TablePages key={s.title} source={s} firstPage={firstPage + offset(i)} />)}</>
 }
 
 function TablePages({ source, firstPage }: { source: TableSource; firstPage: number }) {
