@@ -1,1 +1,53 @@
 @import "tailwindcss";
+
+/* 16px 未満の入力欄は、iPhone・iPad で触れたときに画面が勝手に拡大される */
+@media (width < 40rem), (pointer: coarse) {
+  input, select, textarea {
+    font-size: 16px;
+  }
+  input:not([type='checkbox']), select {
+    min-height: 44px;
+  }
+  input[type='checkbox'] {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+}
+
+/* 狭い画面では、表の1行を1枚のカードにして項目名を各欄の上に出す（列数は --cols） */
+@media (width < 48rem) {
+  .stack-table, .stack-table tbody {
+    display: block;
+    width: 100%;
+  }
+  .stack-table thead, .stack-table td:empty {
+    display: none;
+  }
+  .stack-table tr {
+    display: grid;
+    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+    gap: 8px;
+    align-items: end;
+    border: 1px solid var(--color-gray-200);
+    border-radius: 4px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .stack-table td {
+    padding: 0;
+    text-align: left;
+  }
+  .stack-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--color-gray-600);
+  }
+  .stack-table td :is(input, select) {
+    width: 100%;
+  }
+}

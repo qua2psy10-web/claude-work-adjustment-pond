@@ -12,6 +12,7 @@ export function NumberInput({ value, onChange, ...rest }: Props) {
   return (
     <input
       type="number"
+      inputMode="decimal"
       min={0}
       {...rest}
       value={draft ?? (value || '')}

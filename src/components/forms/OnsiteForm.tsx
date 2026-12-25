@@ -30,15 +30,15 @@ export function OnsiteForm({ value, surfaces, infiltration, result, onChange }: 
   )
 
   return (
-    <div className="border border-gray-200 rounded p-4 space-y-4">
-      <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+    <div className="sm:border border-gray-200 rounded max-sm:border-t max-sm:pt-4 sm:p-4 space-y-4">
+      <label className="flex items-center gap-2 pointer-coarse:min-h-11 text-sm font-medium text-gray-700">
         <input type="checkbox" checked={value.enabled} onChange={(e) => set('enabled', e.target.checked)} />
         オンサイト貯留施設の効果を見込む（手引 第11条）
       </label>
 
       {value.enabled && (
         <>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {surfaces.map((s) => (
               <Field key={s.key} label={`集水面積のうち${s.label} (ha)`}>
                 <NumberInput step={0.01} className={inputCls} value={value.catchment[s.key] ?? 0}
@@ -56,7 +56,7 @@ export function OnsiteForm({ value, surfaces, infiltration, result, onChange }: 
             集水面積は、駐車場などの貯留場所に雨水が集まる範囲です。流域面積の内数として入力してください。
             {infiltration && 'この範囲に置く浸透施設は、上の表で流入先を「オンサイト」にしてください。'}
           </p>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
             <Field label="貯留面積 (m²)" note="駐車場などで水をためる範囲">{number('storageAreaM2', 10)}</Field>
             <Field label="最大貯留水深 (m)" note="地盤面から。駐車場は 0.3 m まで">{number('maxDepthM', 0.05)}</Field>
             <Field label="側溝の深さ (m)" note="側溝の底にオリフィスを設ける">{number('gutterDepthM', 0.05)}</Field>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { TabBar } from './components/TabBar'
 import { ProjectBar, type Notice } from './components/ProjectBar'
 import { BasicConditionsForm } from './components/forms/BasicConditionsForm'
@@ -51,6 +51,8 @@ export default function App() {
   const [autosaveOk, setAutosaveOk] = useState(true)
   const [formKey, setFormKey] = useState(0)                         // 入力欄に残った途中の文字を捨てる
 
+  const cardRef = useRef<HTMLDivElement>(null)
+
   useEffect(() => { setAutosaveOk(autosave(state)) }, [state])
 
   const replaceState = (next: AppState, nextNotice: Notice | null) => {
@@ -59,6 +61,13 @@ export default function App() {
     setNotice(nextNotice)
     setActiveTab(1)
     setFormKey((k) => k + 1)
+  }
+
+  // 長い画面の下で切り替えたときも、次の画面を先頭から見せる
+  const selectTab = (id: number) => {
+    setActiveTab(id)
+    const top = cardRef.current?.offsetTop ?? 0
+    if (window.scrollY > top) window.scrollTo(0, top)
   }
 
   const openFile = async (file: File) => {
@@ -81,7 +90,7 @@ export default function App() {
     a.href = url
     a.download = projectFileName(state.basic.projectName)
     a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 10000)
+    setTimeout(() => URL.revokeObjectURL(url), 60000)   // iPhone では保存の確認が出るため、長めに残す
   }
 
   const standard = prefectureStandards[state.basic.prefecture]
@@ -212,10 +221,10 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <header className="bg-white shadow-sm px-6 py-3">
-        <h1 className="text-lg font-bold text-gray-800">防災調整池 設計計算書作成システム</h1>
+      <header className="bg-white shadow-sm px-4 sm:px-6 py-3">
+        <h1 className="text-base sm:text-lg font-bold text-gray-800">防災調整池 設計計算書作成システム</h1>
       </header>
-      <main className="max-w-5xl mx-auto p-6">
+      <main className="max-w-5xl mx-auto py-3 sm:p-6">
         <ProjectBar
           notice={notice}
           autosaveOk={autosaveOk}
@@ -225,9 +234,9 @@ export default function App() {
           onUndo={() => previous && replaceState(previous, { tone: 'info', text: '直前の入力に戻しました。', canUndo: true })}
           onDismiss={() => setNotice(null)}
         />
-        <div className="bg-white rounded-lg shadow">
-          <TabBar tabs={tabs} activeTab={activeTab} onSelect={setActiveTab} />
-          <div className="p-6" key={formKey}>
+        <div ref={cardRef} className="bg-white sm:rounded-lg shadow">
+          <TabBar tabs={tabs} activeTab={activeTab} onSelect={selectTab} />
+          <div className="p-4 sm:p-6" key={formKey}>
             {activeTab === 1 && (
               <div className="space-y-6">
                 <BasicConditionsForm value={state.basic} standard={standard} onChange={changeBasic} />
@@ -309,6 +318,16 @@ export default function App() {
                 dischargeResult={dischargeResult}
                 outlet={outlet}
               />
+            )}
+          </div>
+          <div className="sm:hidden flex gap-3 px-4 pb-4">
+            {activeTab > 1 && (
+              <button type="button" className="flex-1 min-h-11 border border-gray-300 rounded text-sm text-gray-700"
+                onClick={() => selectTab(activeTab - 1)}>前へ</button>
+            )}
+            {activeTab < tabs.length && (
+              <button type="button" className="flex-1 min-h-11 rounded text-sm font-medium text-white bg-blue-600"
+                onClick={() => selectTab(activeTab + 1)}>次へ</button>
             )}
           </div>
         </div>

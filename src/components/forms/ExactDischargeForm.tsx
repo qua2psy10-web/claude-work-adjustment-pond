@@ -39,7 +39,7 @@ export function ExactDischargeForm({ value, exact, result, waterDepthM, allowabl
   return (
     <div className="space-y-6">
       <h2 className="text-base font-semibold text-gray-700">放流設備設計（厳密計算法）</h2>
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <div className="space-y-4">
           {FIELDS.map(({ key, label, step }) => (
             <label key={key} className="block">
@@ -60,7 +60,7 @@ export function ExactDischargeForm({ value, exact, result, waterDepthM, allowabl
           </div>
           <div className="space-y-1 text-sm">
             {rows.map(([label, v]) => (
-              <div key={label} className="flex justify-between">
+              <div key={label} className="flex justify-between gap-3">
                 <span className="text-gray-600">{label}</span>
                 <span className="font-mono">{v}</span>
               </div>

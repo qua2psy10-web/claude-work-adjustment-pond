@@ -40,7 +40,7 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
         <p className="text-xs text-gray-500 mt-1">準拠: {standard.title}</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {standard.surfaces.map((s) => (
           <Field key={s.key} label={`${s.label}の面積 (ha)`} note={`流出係数 ${s.runoff.toFixed(2)}（${s.note}）`}>
             <NumberInput step={0.01} className={inputCls} value={value.areas[s.key] ?? 0}
@@ -48,7 +48,7 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
           </Field>
         ))}
         {standard.runoffCap !== null && (
-          <label className="col-span-2 flex items-center gap-2 text-sm text-gray-700">
+          <label className="sm:col-span-2 flex items-center gap-2 pointer-coarse:min-h-11 text-sm text-gray-700">
             <input type="checkbox" checked={value.capRunoff} onChange={(e) => set('capRunoff', e.target.checked)} />
             合成流出係数の上限を {standard.runoffCap.toFixed(1)} とする（手引で認められた緩和）
           </label>
@@ -65,7 +65,7 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
         </Field>
       )}
 
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
         <Field label="堆砂量の区分">
           <select value={value.sedimentOption} onChange={(e) => set('sedimentOption', e.target.value)} className={inputCls}>
             <option value="">自動（{autoSediment.label}）</option>

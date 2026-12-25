@@ -30,7 +30,7 @@ export function OutletForm({ value, result, hasSpillway, onChange }: Props) {
   return (
     <div className="space-y-4 border-t border-gray-200 pt-6 mt-6">
       <h3 className="text-sm font-semibold text-gray-700">放流管の口径（手引の解説 6-4）</h3>
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <div className="space-y-4">
           {FIELDS.map(({ key, label, step, note }) => (
             <label key={key} className="block">
@@ -40,7 +40,7 @@ export function OutletForm({ value, result, hasSpillway, onChange }: Props) {
             </label>
           ))}
           {hasSpillway && (
-            <label className="flex items-center gap-2 text-sm text-gray-700">
+            <label className="flex items-center gap-2 pointer-coarse:min-h-11 text-sm text-gray-700">
               <input type="checkbox" checked={value.shaftSpillway} onChange={(e) => onChange({ ...value, shaftSpillway: e.target.checked })} />
               立坑型洪水吐きとし、その設計流量も放流管で流す
             </label>
@@ -53,7 +53,7 @@ export function OutletForm({ value, result, hasSpillway, onChange }: Props) {
             </div>
             <div className="space-y-1 text-sm">
               {rows.map(([label, v]) => (
-                <div key={label} className="flex justify-between">
+                <div key={label} className="flex justify-between gap-3">
                   <span className="text-gray-600">{label}</span>
                   <span className="font-mono">{v}</span>
                 </div>

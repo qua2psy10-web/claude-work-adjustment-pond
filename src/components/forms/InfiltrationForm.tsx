@@ -26,15 +26,15 @@ export function InfiltrationForm({ value, surfaces, onsite, results, onChange }:
   const total = (pick: (r: InfiltrationResult) => number) => results.reduce((s, r) => s + pick(r), 0)
 
   return (
-    <div className="border border-gray-200 rounded p-4 space-y-4">
-      <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+    <div className="sm:border border-gray-200 rounded max-sm:border-t max-sm:pt-4 sm:p-4 space-y-4">
+      <label className="flex items-center gap-2 pointer-coarse:min-h-11 text-sm font-medium text-gray-700">
         <input type="checkbox" checked={value.enabled} onChange={(e) => set('enabled', e.target.checked)} />
         浸透施設の効果を見込む（手引 第10条）
       </label>
 
       {value.enabled && (
         <>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {surfaces.map((s) => (
               <label key={s.key} className="block">
                 <span className="block text-sm font-medium text-gray-700 mb-1">{onsite ? '調整池へ直接流入する' : ''}浸透処理面積のうち{s.label} (ha)</span>
@@ -60,7 +60,7 @@ export function InfiltrationForm({ value, surfaces, onsite, results, onChange }:
             {onsite && 'オンサイト貯留施設に集まる範囲は、下のオンサイト貯留施設の欄に入力します。'}
           </p>
 
-          <table className="w-full text-sm">
+          <table className="stack-table w-full text-sm [--cols:2]">
             <thead>
               <tr className="text-xs text-gray-600 text-left">
                 <th className="font-medium pb-1">施設</th>
@@ -80,14 +80,14 @@ export function InfiltrationForm({ value, surfaces, onsite, results, onChange }:
                 const computed = results.flatMap((r) => r.facilities).find((r) => r.facility === f)
                 return (
                   <tr key={i} className="align-middle">
-                    <td className="pr-2 py-1">
+                    <td data-label={`施設 ${i + 1}`} className="pr-2 py-1 max-md:col-span-2">
                       <select aria-label={`${name} 施設`} className={cellCls} value={f.type}
                         onChange={(e) => setFacility(i, { ...newFacility(e.target.value as FacilityType), quantity: f.quantity, onsite: f.onsite })}>
                         {Object.entries(FACILITY_TYPES).map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}
                       </select>
                     </td>
                     {showTarget && (
-                      <td className="pr-2">
+                      <td data-label="流入先" className="pr-2 max-md:col-span-2">
                         <select aria-label={`${name} 流入先`} className={`${cellCls} min-w-28`} value={f.onsite ? 'onsite' : 'pond'}
                           onChange={(e) => setFacility(i, { onsite: e.target.value === 'onsite' })}>
                           <option value="pond">調整池</option>
@@ -95,35 +95,35 @@ export function InfiltrationForm({ value, surfaces, onsite, results, onChange }:
                         </select>
                       </td>
                     )}
-                    <td className="pr-2">
+                    <td data-label="幅 W (m)" className="pr-2">
                       {(f.type === 'pit' || f.type === 'trench') && (
                         <NumberInput aria-label={`${name} 幅`} step={0.05} className={cellCls} value={f.widthM} onChange={(n) => setFacility(i, { widthM: n })} />
                       )}
                     </td>
-                    <td className="pr-2">
+                    <td data-label="設計水頭 H (m)" className="pr-2">
                       {f.type !== 'other' && (
                         <NumberInput aria-label={`${name} 設計水頭`} step={0.05} className={cellCls} value={f.headM} onChange={(n) => setFacility(i, { headM: n })} />
                       )}
                     </td>
-                    <td className="pr-2">
+                    <td data-label="安全率 α" className="pr-2">
                       {f.type !== 'other' && (
                         <NumberInput aria-label={`${name} 安全率`} step={0.1} max={1} placeholder={type.safety.toFixed(1)} className={cellCls}
                           value={f.safety} onChange={(n) => setFacility(i, { safety: Math.min(1, n) })} />
                       )}
                     </td>
-                    <td className="pr-2">
+                    <td data-label="単位設計浸透量 (m³/h)" className="pr-2">
                       {f.type === 'other'
                         ? <NumberInput aria-label={`${name} 単位設計浸透量`} step={0.001} className={cellCls} value={f.unitM3h} onChange={(n) => setFacility(i, { unitM3h: n })} />
                         : <span className="font-mono text-gray-600">{computed ? computed.unitM3h.toFixed(4) : '－'}</span>}
                     </td>
-                    <td className="pr-2">
+                    <td data-label="数量" className="pr-2">
                       <div className="flex items-center gap-1">
                         <NumberInput aria-label={`${name} 数量`} step={1} className={cellCls} value={f.quantity} onChange={(n) => setFacility(i, { quantity: n })} />
                         <span className="text-xs text-gray-500 w-5">{type.unit}</span>
                       </div>
                     </td>
-                    <td>
-                      <button type="button" aria-label={`${name} 削除`} className="text-xs text-red-600 whitespace-nowrap"
+                    <td className="max-md:col-span-2">
+                      <button type="button" aria-label={`${name} 削除`} className="text-xs text-red-600 whitespace-nowrap pointer-coarse:min-h-11 pointer-coarse:px-2 max-md:w-full max-md:min-h-11 max-md:border max-md:border-red-200 max-md:rounded"
                         onClick={() => set('facilities', value.facilities.filter((_, j) => j !== i))}>削除</button>
                     </td>
                   </tr>
@@ -131,7 +131,7 @@ export function InfiltrationForm({ value, surfaces, onsite, results, onChange }:
               })}
             </tbody>
           </table>
-          <button type="button" className="text-sm text-blue-600"
+          <button type="button" className="text-sm text-blue-600 pointer-coarse:min-h-11 max-md:w-full max-md:min-h-11 max-md:border max-md:border-blue-300 max-md:rounded"
             onClick={() => set('facilities', [...value.facilities, newFacility('pit')])}>＋ 施設を追加</button>
           <p className="text-xs text-gray-500">
             単位設計浸透量 = 目詰まり {CLOGGING_FACTOR} × 地下水位の係数 × 安全率 α × k0 × 比浸透量（手引の解説 表3-6）。

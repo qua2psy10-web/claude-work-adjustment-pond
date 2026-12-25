@@ -33,7 +33,7 @@ export function StructureForm({ value, result, requiredStorageM3, requiredFreebo
   return (
     <div className="space-y-6">
       <h2 className="text-base font-semibold text-gray-700">構造設計</h2>
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <div className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">断面形状</label>
@@ -100,26 +100,26 @@ export function StructureForm({ value, result, requiredStorageM3, requiredFreebo
                 {result.isCapacityOk ? '✓ 容量 OK' : '✗ 容量不足'}
               </div>
               <div className="space-y-1 text-sm">
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-3">
                   <span className="text-gray-600">必要貯留量</span>
                   <span className="font-mono">{requiredStorageM3.toLocaleString()} m³</span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-3">
                   <span className="text-gray-600">実容量</span>
                   <span className={`font-mono ${result.isCapacityOk ? 'text-green-700' : 'text-red-600'}`}>
                     {result.actualVolumeM3.toLocaleString()} m³
                   </span>
                 </div>
                 <hr className="my-1" />
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-3">
                   <span className="text-gray-600">設計水深</span>
                   <span className="font-mono">{result.waterDepthM} m</span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-3">
                   <span className="text-gray-600">全深（余裕高含む）</span>
                   <span className="font-mono">{result.totalDepthM} m</span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-3">
                   <span className="text-gray-600">天端幅</span>
                   <span className="font-mono">{result.topWidthM} m</span>
                 </div>

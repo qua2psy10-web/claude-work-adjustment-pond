@@ -17,7 +17,7 @@ export function DischargeForm({ value, result, waterDepthM, allowableDischargeM3
   return (
     <div className="space-y-6">
       <h2 className="text-base font-semibold text-gray-700">放流設備設計</h2>
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <div className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">設備種別</label>
@@ -68,25 +68,25 @@ export function DischargeForm({ value, result, waterDepthM, allowableDischargeM3
               </div>
               <div className="space-y-1 text-sm">
                 {(value.type === 'orifice' || value.type === 'both') && (
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-3">
                     <span className="text-gray-600">オリフィス放流量</span>
                     <span className="font-mono">{result.orificeDischargeM3s.toFixed(3)} m³/s</span>
                   </div>
                 )}
                 {(value.type === 'weir' || value.type === 'both') && (
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-3">
                     <span className="text-gray-600">越流堰放流量</span>
                     <span className="font-mono">{result.weirDischargeM3s.toFixed(3)} m³/s</span>
                   </div>
                 )}
                 <hr className="my-1" />
-                <div className="flex justify-between font-semibold">
+                <div className="flex justify-between gap-3 font-semibold">
                   <span className="text-gray-700">合計放流量</span>
                   <span className={`font-mono ${result.isDischargeOk ? 'text-green-700' : 'text-red-600'}`}>
                     {result.totalDischargeM3s.toFixed(3)} m³/s
                   </span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-3">
                   <span className="text-gray-600">許容放流量</span>
                   <span className="font-mono">{Number(allowableDischargeM3s.toFixed(3))} m³/s</span>
                 </div>
