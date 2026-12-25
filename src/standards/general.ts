@@ -38,6 +38,7 @@ export interface GeneralStandard {
   spillwayReturnPeriod: (developedHa: number) => number
   freeboardConfirmed: boolean
   exactMethod: boolean                // 厳密計算法（貯留追跡計算）を標準とする
+  outletPipe: boolean                 // 放流管の口径の規定がある
   slope: Record<DamType, SlopeRule | null>
   slopeNote: Record<DamType, string>
   notes: string[]
@@ -69,6 +70,7 @@ export const GENERAL_STANDARDS: Record<string, GeneralStandard> = {
     spillwayReturnPeriod: (ha) => (ha >= 5 ? 200 : 30),
     freeboardConfirmed: false,
     exactMethod: false,
+    outletPipe: false,
     slope: {
       excavated: null,
       concrete: null,
@@ -103,6 +105,7 @@ export const GENERAL_STANDARDS: Record<string, GeneralStandard> = {
     spillwayReturnPeriod: () => 200,
     freeboardConfirmed: true,
     exactMethod: true,
+    outletPipe: true,
     slope: {
       excavated: null,
       concrete: null,

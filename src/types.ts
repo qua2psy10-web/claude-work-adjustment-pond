@@ -1,5 +1,6 @@
 import type { ForestInput } from './calc/forest'
 import type { GeneralInput } from './calc/general'
+import type { OutletInput } from './calc/outlet'
 
 // 池の断面形状
 export type PoolShape = 'rectangular' | 'trapezoidal'
@@ -81,4 +82,5 @@ export interface AppState {
   hydrologyInput: HydrologyInput
   structureInput: StructureInput
   dischargeInput: DischargeInput
+  outletInput: OutletInput
 }

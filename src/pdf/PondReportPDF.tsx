@@ -4,6 +4,8 @@ import {
 import type { AppState, HydrologyResult } from '../types'
 import type { StructureCalcResult } from '../calc/structure'
 import type { DischargeCalcResult } from '../calc/discharge'
+import type { OutletResult } from '../calc/outlet'
+import { OutletSection } from './OutletSection'
 import { prefectureStandards } from '../standards/ibaraki'
 import { calcRainfallIntensity, calcPeakFlow, storageAt } from '../calc/hydrology'
 import { DAM_TYPE_LABELS, FOREST_STANDARDS } from '../standards/forest'
@@ -95,6 +97,7 @@ interface Props {
   hydrologyResult: HydrologyResult | null
   structureResult: StructureCalcResult | null
   dischargeResult: DischargeCalcResult | null
+  outlet?: OutletResult | null
 }
 
 // 本文ページ共通の枠・ページ番号
@@ -145,7 +148,7 @@ const f2 = (n: number) => n.toFixed(2)
 const f3 = (n: number) => n.toFixed(3)
 const fi = (n: number) => Math.round(n).toLocaleString()
 
-export function PondReportPDF({ state, forest, general, hydrologyResult, structureResult, dischargeResult }: Props) {
+export function PondReportPDF({ state, forest, general, hydrologyResult, structureResult, dischargeResult, outlet }: Props) {
   const { basic, hydrologyInput, structureInput, dischargeInput } = state
   const standard = prefectureStandards[basic.prefecture]
   const prefectureName = standard?.name ?? basic.prefecture
@@ -207,11 +210,12 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
     : 'オリフィス＋越流堰'
   const hasOrifice = !exact && (dischargeInput.type === 'orifice' || dischargeInput.type === 'both')
   const hasWeir = !exact && (dischargeInput.type === 'weir' || dischargeInput.type === 'both')
-  // 両方の放流設備を計算すると 4.1 が長くなるため、4.2 を次のページに分ける
-  const split = design && hasOrifice && hasWeir ? 1 : 0
-  const structureSection = forest
+  // 両方の放流設備や放流管を計算すると 4章が長くなるため、4.2 以降を次のページに分ける
+  const split = design && ((hasOrifice && hasWeir) || (outlet && !exact)) ? 1 : 0
+  const spillwaySection = forest
     ? <ForestSpillwaySection forest={forest} freeboardM={structureInput.freeboardM} />
     : general ? <GeneralStructureSection general={general} /> : null
+  const structureSection = <>{spillwaySection}{outlet && <OutletSection outlet={outlet} />}</>
   const orificeArea = Math.PI * Math.pow(dischargeInput.orificeDiameterM / 2, 2)
   const weirHead = structureInput.waterDepthM * 0.1
 
@@ -245,6 +249,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <View style={styles.tocRow}><Text style={styles.tocChapter}>4章 放流施設</Text><Text style={styles.tocPage}>{5 + extra}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>4.1 放流量計算</Text><Text style={styles.tocPage}>{5 + extra}</Text></View>
         {design && <View style={styles.tocRow}><Text style={styles.tocSection}>{fr ? '4.2 余水吐及び天端高' : '4.2 余水吐、余裕高及び法面勾配'}</Text><Text style={styles.tocPage}>{5 + extra + split}</Text></View>}
+        {outlet && <View style={styles.tocRow}><Text style={styles.tocSection}>4.3 放流管</Text><Text style={styles.tocPage}>{5 + extra + split}</Text></View>}
         <View style={styles.tocRow}><Text style={styles.tocChapter}>5章 総括表</Text><Text style={styles.tocPage}>{6 + extra + split}</Text></View>
         {exact && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表 貯留追跡計算結果</Text><Text style={styles.tocPage}>{7 + extra + split}</Text></View>}
         {exact && onsite && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表2 オンサイト貯留施設の貯留追跡計算結果</Text><Text style={styles.tocPage}>{7 + extra + split + onsiteTableOffset(exact)}</Text></View>}
@@ -674,8 +679,9 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
             unit="－"
             value={dischargeResult ? (dischargeResult.isDischargeOk ? 'OK' : 'NG') : '－'}
             note={dischargeResult ? `Q ${dischargeResult.isDischargeOk ? '≤' : '>'} Qa` : ''}
-            last
+            last={!outlet}
           />
+          {outlet && <ItemRow item="放流管の内径" unit="mm" value={String(outlet.diameterMm)} note={`${outlet.ok ? 'OK' : 'NG'}　必要な内径 ${f3(outlet.requiredM)} m`} last />}
         </View>
       </Page>
       {exact && <ExactTablePages exact={exact} firstPage={7 + extra + split} />}

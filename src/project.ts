@@ -1,5 +1,6 @@
 import { defaultForestInput } from './calc/forest'
 import { defaultGeneralInput } from './calc/general'
+import { defaultOutletInput } from './calc/outlet'
 import { FACILITY_TYPES, newFacility, type Facility } from './calc/infiltration'
 import { DAM_TYPE_LABELS, FOREST_RETURN_PERIODS, PERMEABILITY_LABELS } from './standards/forest'
 import { GENERAL_STANDARDS } from './standards/general'
@@ -41,11 +42,12 @@ export const defaultState = (): AppState => ({
     orificeCount: 1,
     weirLengthM: 1.0,
   },
+  outletInput: defaultOutletInput(),
 })
 
 const SECTION_LABELS: Record<keyof AppState, string> = {
   basic: '基本条件', generalInput: '流域・調整池の条件', forestInput: '林地開発許可基準の条件',
-  hydrologyInput: '水文計算', structureInput: '構造設計', dischargeInput: '放流設備',
+  hydrologyInput: '水文計算', structureInput: '構造設計', dischargeInput: '放流設備', outletInput: '放流管',
 }
 
 // 選択肢が決まっている項目

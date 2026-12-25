@@ -145,6 +145,23 @@ describe('従来モード', () => {
   })
 })
 
+it('千葉県では放流管の口径を計算し、茨城県では表示しない', () => {
+  render(<App />)
+  change(screen.getByLabelText(/^開発する土地の面積/), '1')
+  fireEvent.click(screen.getByText(/④ 放流設備/))
+  expect(screen.queryByText(/放流管の口径/)).toBeNull()
+  fireEvent.click(screen.getByText(/① 基本条件/))
+  change(screen.getByDisplayValue('茨城県'), 'chiba')
+  change(screen.getByLabelText(/^不浸透域の面積/), '1')
+  change(screen.getByLabelText(/^許容放流量/), '0.236')
+  fireEvent.click(screen.getByText(/④ 放流設備/))
+  expect(screen.getByText('管の勾配を入力すると計算されます')).toBeTruthy()
+  change(screen.getByLabelText(/^管の勾配/), '330')
+  expect(screen.getByText('φ600 mm')).toBeTruthy()
+  change(screen.getByLabelText(/^採用する内径/), '500')
+  expect(screen.getByText('✗ 放流管の口径不足')).toBeTruthy()
+})
+
 describe('保存と読み込み', () => {
   const area = () => (screen.getByLabelText(/^開発する土地の面積/) as HTMLInputElement).value
   const open = (text: string) => fireEvent.change(screen.getByLabelText('案件ファイル'), {

@@ -7,6 +7,7 @@ import { GeneralForm } from './components/forms/GeneralForm'
 import { HydrologyForm } from './components/forms/HydrologyForm'
 import { StructureForm } from './components/forms/StructureForm'
 import { DischargeForm } from './components/forms/DischargeForm'
+import { OutletForm } from './components/forms/OutletForm'
 import { ExactDischargeForm } from './components/forms/ExactDischargeForm'
 import { ReportPreview } from './components/report/ReportPreview'
 import { prefectureStandards } from './standards/ibaraki'
@@ -14,6 +15,7 @@ import { GENERAL_STANDARDS } from './standards/general'
 import { calcGeneral, checkGeneral, type GeneralDesign } from './calc/general'
 import { calcForest, type ForestDesign } from './calc/forest'
 import { calcStructureResult } from './calc/structure'
+import { calcOutlet } from './calc/outlet'
 import { calcDischargeResult, exactDischargeResult } from './calc/discharge'
 import {
   autosave, defaultState, loadAutosave, MAX_FILE_BYTES, parseProject, projectFileName, serializeProject, type ParsedProject,
@@ -183,6 +185,19 @@ export default function App() {
     })
   }, [state.dischargeInput, structureResult, general, design.basic.allowableDischargeM3s])
 
+  const hasOutlet = general !== null && GENERAL_STANDARDS[state.basic.prefecture].outletPipe
+  const outlet = useMemo(() => {
+    if (!hasOutlet || !general || !dischargeResult) return null
+    const { exact, spillway } = general.result
+    return calcOutlet({
+      input: state.outletInput,
+      allowableM3s: design.basic.allowableDischargeM3s,
+      dischargeM3s: dischargeResult.totalDischargeM3s,
+      controlled: !exact || exact.orifice !== null,
+      spillwayFlowM3s: spillway?.dischargeM3s ?? null,
+    })
+  }, [hasOutlet, general, dischargeResult, state.outletInput, design.basic.allowableDischargeM3s])
+
   const structureOk = general
     ? general.checks.freeboard.status !== 'ng' && general.checks.slope.status !== 'ng'
     : !forest || state.structureInput.freeboardM >= forest.result.requiredFreeboardM - 1e-9
@@ -191,7 +206,7 @@ export default function App() {
     { id: 1, label: '① 基本条件', isValid: state.basic.projectName !== '' && design.basic.basinAreaHa > 0 },
     { id: 2, label: '② 水文計算', isValid: hydrologyResult !== null },
     { id: 3, label: '③ 構造設計', isValid: structureResult ? structureResult.isCapacityOk && structureOk : null },
-    { id: 4, label: '④ 放流設備', isValid: dischargeResult?.isDischargeOk ?? null },
+    { id: 4, label: '④ 放流設備', isValid: dischargeResult ? dischargeResult.isDischargeOk && outlet?.ok !== false : null },
     { id: 5, label: '⑤ 報告書', isValid: null },
   ]
 
@@ -275,6 +290,14 @@ export default function App() {
                 onChange={(dischargeInput: any) => setState((s) => ({ ...s, dischargeInput }))}
               />
             )}
+            {activeTab === 4 && hasOutlet && (
+              <OutletForm
+                value={state.outletInput}
+                result={outlet}
+                hasSpillway={Boolean(general?.result.spillway)}
+                onChange={(outletInput) => setState((s) => ({ ...s, outletInput }))}
+              />
+            )}
             {activeTab === 5 && (
               <ReportPreview
                 state={design}
@@ -284,6 +307,7 @@ export default function App() {
                 hydrologyResult={hydrologyResult}
                 structureResult={structureResult}
                 dischargeResult={dischargeResult}
+                outlet={outlet}
               />
             )}
           </div>

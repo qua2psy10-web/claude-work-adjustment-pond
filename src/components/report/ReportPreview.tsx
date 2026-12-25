@@ -5,6 +5,7 @@ import type { ForestDesign } from '../../calc/forest'
 import type { CheckStatus, GeneralDesign } from '../../calc/general'
 import type { StructureCalcResult } from '../../calc/structure'
 import type { DischargeCalcResult } from '../../calc/discharge'
+import type { OutletResult } from '../../calc/outlet'
 
 interface Props {
   state: AppState
@@ -14,6 +15,7 @@ interface Props {
   hydrologyResult: HydrologyResult | null
   structureResult: StructureCalcResult | null
   dischargeResult: DischargeCalcResult | null
+  outlet: OutletResult | null
 }
 
 const standardCheck = (label: string, status: CheckStatus) => ({
@@ -22,8 +24,8 @@ const standardCheck = (label: string, status: CheckStatus) => ({
   unconfirmed: status === 'unconfirmed',
 })
 
-export function ReportPreview({ state, forest, general, structureOk, hydrologyResult, structureResult, dischargeResult }: Props) {
-  const allOk = structureResult?.isCapacityOk && dischargeResult?.isDischargeOk && structureOk
+export function ReportPreview({ state, forest, general, structureOk, hydrologyResult, structureResult, dischargeResult, outlet }: Props) {
+  const allOk = structureResult?.isCapacityOk && dischargeResult?.isDischargeOk && structureOk && outlet?.ok !== false
 
   const checks: { label: string; ok: boolean; unconfirmed?: boolean }[] = [
     { label: '基本条件', ok: state.basic.projectName !== '' && state.basic.basinAreaHa > 0 },
@@ -32,6 +34,7 @@ export function ReportPreview({ state, forest, general, structureOk, hydrologyRe
     ...(forest ? [{ label: '天端高（余裕高OK）', ok: structureOk }] : []),
     ...(general ? [standardCheck('余裕高', general.checks.freeboard.status), standardCheck('法面勾配', general.checks.slope.status)] : []),
     { label: '放流設備（放流量OK）', ok: dischargeResult?.isDischargeOk === true },
+    ...(outlet ? [{ label: outlet.ok ? '放流管（口径OK）' : '放流管（口径不足）', ok: outlet.ok }] : []),
   ]
 
   const fileName = `調整池設計計算書_${state.basic.projectName || '未設定'}_${new Date().toISOString().slice(0, 10)}.pdf`
@@ -62,6 +65,7 @@ export function ReportPreview({ state, forest, general, structureOk, hydrologyRe
             hydrologyResult={hydrologyResult}
             structureResult={structureResult}
             dischargeResult={dischargeResult}
+            outlet={outlet}
           />
         }
         fileName={fileName}
