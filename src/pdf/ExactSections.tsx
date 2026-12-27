@@ -1,6 +1,6 @@
 import { Page, Text, View } from '@react-pdf/renderer'
 import type { ReactNode } from 'react'
-import type { ExactResult, GeneralDesign } from '../calc/general'
+import type { ExactResult, GeneralDesign, PeriodResult } from '../calc/general'
 import { rainfallSteps, type RoutingRow } from '../calc/routing'
 import { calcPeakFlow } from '../calc/hydrology'
 import { ORIFICE_SHAPE_LABELS, orificeSize, stageDischarge, type PondOrifice } from '../calc/orifice'
@@ -81,7 +81,7 @@ export function ExactStorageBody({ general, exact, allowableDischargeM3s, rainRe
         {exact.orifices.slice(0, 1).map((o) => (
           <ItemRow key={o.stage} item={o.shape === 'circle' ? 'オリフィス内径 D' : 'オリフィス寸法 b × d'} unit="m" value={orificeSize(o)}
             note={exact.orifices.length > 1 ? `最下段の${exact.autoSized ? '自動設定' : '入力値'}（全${exact.orifices.length}段は 4.1）`
-              : exact.autoSized ? '許容放流量以下となる最大寸法' : '入力値'} />
+              : exact.autoSized ? (exact.periods.length > 1 ? '全確率年で許容放流量以下' : '許容放流量以下となる最大寸法') : '入力値'} />
         ))}
         <ItemRow item="最高水深（敷高から）" unit="m" value={f3(routing.maxDepthM)} />
         <ItemRow item="最高水位となる時刻" unit="min" value={fi(routing.maxTimeMin)} />
@@ -194,16 +194,17 @@ export function InfiltrationPage({ general, exact, pageNo }: { general: GeneralD
   )
 }
 
-function Grid({ heads, rows }: { heads: string[]; rows: string[][] }) {
+function Grid({ heads, rows, weights }: { heads: string[]; rows: string[][]; weights?: number[] }) {
   const last = heads.length - 1
+  const width = (i: number) => (weights ? { flex: weights[i], paddingHorizontal: 4 } : {})
   return (
     <View style={styles.table}>
       <View style={styles.row}>
-        {heads.map((t, i) => <Text key={t} style={[i < last ? styles.nHead : styles.nHeadLast, { fontSize: 8, fontWeight: 'bold' }]}>{t}</Text>)}
+        {heads.map((t, i) => <Text key={t} style={[i < last ? styles.nHead : styles.nHeadLast, { fontSize: 8, fontWeight: 'bold' }, width(i)]}>{t}</Text>)}
       </View>
       {rows.map((cells, k) => (
         <View key={k} style={k === rows.length - 1 ? styles.rowLast : styles.row}>
-          {cells.map((c, i) => <Text key={i} style={[i < last ? styles.nCell : styles.nCellLast, { fontSize: 8, paddingVertical: 2 }, i === 0 ? { textAlign: 'left' } : {}]}>{c}</Text>)}
+          {cells.map((c, i) => <Text key={i} style={[i < last ? styles.nCell : styles.nCellLast, { fontSize: 8, paddingVertical: 2 }, i === 0 ? { textAlign: 'left' } : {}, width(i)]}>{c}</Text>)}
         </View>
       ))}
     </View>
@@ -436,6 +437,66 @@ export function ExactMiniCharts({ general, exact, waterDepthM, width }: {
   return <TimePanels panels={[rainPanel, flowPanel, ...(levelPanel ? [levelPanel] : [])]} width={width} panelHeight={92} xMax={TIME_MAX} xStep={720} xLabel="時刻 t (min)" />
 }
 
+const periodName = (x: PeriodResult) => `1/${x.returnPeriodYears} 年`
+
+// 確率年ごとの放流量（計画確率年より短い確率年を判定した場合）
+export function PeriodsPage({ exact, areaHa, title, pageNo, appendix }: {
+  exact: ExactResult; areaHa: number; title: string; pageNo: number; appendix: AppendixTable[]
+}) {
+  const { periods, orifices, concentrationTimeMin: tc } = exact
+  const extra = periods.slice(1)
+  const facilities = [exact.infiltration && '浸透施設', exact.onsite && 'オンサイト貯留施設', exact.gravel && '砕石空隙貯留浸透施設'].filter(Boolean).join('・')
+  const failed = periods.filter((x) => !x.ok)
+  const panels = extra.map((x): TimePanel => {
+    const pts = x.routing.rows.filter((r) => r.t <= TIME_MAX)
+    return {
+      yLabel: `${periodName(x)}　流量 Q (m³/s)　　許容放流量 ${f3(x.allowableM3s)} m³/s`, yFmt: f2,
+      series: [
+        { label: '流入量 Qi', points: pts.map((r) => ({ x: r.t, y: r.inflowM3s })) },
+        { label: '放流量 Qo', points: pts.map((r) => ({ x: r.t, y: r.outflowM3s })), dashed: true },
+      ],
+      marker: { x: pts.reduce((a, b) => (b.inflowM3s > a.inflowM3s ? b : a)).t, y: x.peakInflowM3s, label: `Qi 最大 ${f3(x.peakInflowM3s)} m³/s` },
+    }
+  })
+  return (
+    <Page size="A4" style={styles.page}>
+      <PageChrome pageNo={pageNo} />
+      <Text style={styles.sectionTitle}>{title}</Text>
+
+      <Text style={styles.clause}>1) 計算の条件</Text>
+      <Lines>
+        <L>計画確率年より短い確率年の降雨についても貯留追跡計算を行い、最大放流量をその確率年の許容放流量と比べる。</L>
+        <L>池の形状、設計堆砂量及びオリフィスは、計画確率年の計算と同じとする。{facilities && `${facilities}の効果も同じ条件で見込む。`}</L>
+        <L>計算過程は{appendix.filter((t) => t.key.startsWith('period')).map((t) => t.ref).join('、')}に示す。</L>
+      </Lines>
+      <Grid heads={['確率年', '降雨強度式\nr = a / (t^n + b)', '最大降雨強度\n(mm/hr)', '総雨量\n(mm)', '許容放流量 Qa\n(m³/s)', '許容放流比流量\n(m³/s/ha)']}
+        weights={[0.7, 2.2, 1, 0.8, 1.1, 1.1]}
+        rows={periods.map((x) => [
+          periodName(x), `a=${x.coeff.a} b=${x.coeff.b} n=${x.coeff.n.toFixed(4)}`, f1(x.rain[x.rain.length - 1]),
+          f1(x.rain.reduce((s, r) => s + (r * tc) / 60, 0)), f3(x.allowableM3s), f3(x.allowableM3s / areaHa),
+        ])} />
+
+      <Text style={styles.clause}>2) 計算結果及び判定</Text>
+      <Grid heads={['確率年', '最大流入量\n(m³/s)', '最大放流量 Qo\n(m³/s)', '許容放流量 Qa\n(m³/s)', '最高水位\n池底から (m)', '最大貯留量\n(m³)', '判定']}
+        weights={[0.7, 1, 1.1, 1.1, 1.1, 1, 0.6]}
+        rows={periods.map((x) => [
+          periodName(x), f3(x.peakInflowM3s), f3(x.routing.maxOutflowM3s), f3(x.allowableM3s),
+          orifices.length > 0 ? f2(x.highWaterDepthM) : '－', Math.max(0, Math.ceil(x.routing.maxVolumeM3 - 1e-6)).toLocaleString(), x.ok ? 'OK' : 'NG',
+        ])} />
+      <Lines>
+        <L>{failed.length === 0
+          ? '∴ すべての確率年で、最大放流量は許容放流量以下である。'
+          : `∴ ${failed.map(periodName).join('、')}確率の最大放流量が許容放流量を超過している。`}</L>
+        {failed.length > 0 && <L>放流施設の見直しが必要である。</L>}
+        <L>最大貯留量は堆砂量を除く値である。必要貯留量は、最も大きい計画確率年（{periodName(periods[0])}）の値で決まる。</L>
+      </Lines>
+
+      <Text style={styles.clause}>3) 流入量及び放流量（計画確率年は前ページに示す）</Text>
+      <TimePanels panels={panels} panelHeight={panels.length > 2 ? 88 : 112} xMax={TIME_MAX} xStep={360} xLabel="時刻 t (min)" />
+    </Page>
+  )
+}
+
 // 円形または複数段のオリフィスの式と、段ごとの放流量
 function StagesBody({ orifices, levelM }: { orifices: PondOrifice[]; levelM: number }) {
   const has = (shape: PondOrifice['shape']) => orifices.some((o) => o.shape === shape)
@@ -489,13 +550,13 @@ function StagesBody({ orifices, levelM }: { orifices: PondOrifice[]; levelM: num
 }
 
 // 4.1 放流量計算
-export function ExactDischargeSection({ exact, allowableDischargeM3s, waterDepthM }: {
-  exact: ExactResult; allowableDischargeM3s: number; waterDepthM: number
+export function ExactDischargeSection({ exact, waterDepthM }: {
+  exact: ExactResult; waterDepthM: number
 }) {
-  const { orifices, routing } = exact
+  const { orifices, periods } = exact
+  const { routing } = periods[0]
   const o = orifices.length === 1 && orifices[0].shape === 'rect' ? orifices[0] : null   // 矩形1段
   const h = routing.maxDepthM
-  const ok = routing.maxOutflowM3s <= allowableDischargeM3s + 1e-9
   const depthOk = exact.highWaterDepthM <= waterDepthM + 0.005
   return (
     <>
@@ -521,8 +582,10 @@ export function ExactDischargeSection({ exact, allowableDischargeM3s, waterDepth
       <Text style={styles.clause}>{orifices.length > 0 ? '2) ' : '1) '}放流量及び水位の判定</Text>
       <View style={styles.table}>
         <ItemHeader />
-        <ItemRow item="放流量の判定" unit="－" value={ok ? 'OK' : 'NG'}
-          note={`Qo = ${f3(routing.maxOutflowM3s)} ${ok ? '≤' : '>'} Qa = ${f3(allowableDischargeM3s)}`} />
+        {periods.map((x) => (
+          <ItemRow key={x.returnPeriodYears} item={`放流量の判定${periods.length > 1 ? `（${periodName(x)}確率）` : ''}`} unit="－" value={x.ok ? 'OK' : 'NG'}
+            note={`Qo = ${f3(x.routing.maxOutflowM3s)} ${x.ok ? '≤' : '>'} Qa = ${f3(x.allowableM3s)}`} />
+        ))}
         <ItemRow item="最高水位の判定（池底から）" unit="－" value={depthOk ? 'OK' : 'NG'}
           note={`${f2(exact.highWaterDepthM)} m ${depthOk ? '≤' : '>'} 設計水深 ${f2(waterDepthM)} m`} last />
       </View>
@@ -531,7 +594,7 @@ export function ExactDischargeSection({ exact, allowableDischargeM3s, waterDepth
 }
 
 // ============ 付表 ============
-type TableKey = 'rain' | 'pond' | 'onsite' | 'gravel'
+type TableKey = 'rain' | 'pond' | 'onsite' | 'gravel' | `period${number}`
 
 interface TableSource {
   key: TableKey
@@ -610,6 +673,8 @@ export function appendixTables(general: GeneralDesign, exact: ExactResult, first
     ...(onsite ? [routingTable('onsite', 'オンサイト貯留施設の貯留追跡計算結果', onsiteRows, split(true))] : []),
     ...(gravel ? [routingTable('gravel', '砕石空隙貯留浸透施設の貯留追跡計算結果', gravelRows,
       [{ head: '浸透 Q', values: gravel.design.infiltrationRows.slice(1, n + 1) }])] : []),
+    ...exact.periods.slice(1).map((x) =>
+      routingTable(`period${x.returnPeriodYears}`, `貯留追跡計算結果（${periodName(x)}確率）`, x.routing.rows.slice(1, n + 1), [])),
   ]
   let page = firstPage
   return sources.map((s, i) => {

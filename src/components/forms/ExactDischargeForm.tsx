@@ -39,7 +39,7 @@ function ShapeSelect({ label, value, onChange }: { label: string; value: Orifice
 
 // 厳密計算法の放流設備。放流量は貯留追跡計算の結果で判定する
 export function ExactDischargeForm({ value, exact, result, waterDepthM, allowableDischargeM3s, onChange }: Props) {
-  const { orifices, routing } = exact
+  const { orifices, routing, periods } = exact
   const upper = value.upperOrifices
   const set = (patch: Partial<GeneralInput>) => onChange({ ...value, ...patch })
   const setUpper = (i: number, patch: Partial<UpperOrificeInput>) =>
@@ -118,6 +118,9 @@ export function ExactDischargeForm({ value, exact, result, waterDepthM, allowabl
             <p>流量係数は通常 0.60～0.80、ベルマウス付きは 0.85～0.95（手引の解説 5-5）。空欄の場合は {ORIFICE_COEFF_DEFAULT} とします。</p>
             <p>オリフィスの敷高は、池底にたまる堆砂量の上面とします。</p>
             {upper.length > 0 && <p>2段目以上は寸法と敷高を入力してください。自動設定するのは1段目だけで、全段の合計が許容放流量以下となる寸法にします。</p>}
+            {periods.length > 1 && (
+              <p>自動設定では、判定するすべての確率年で許容放流量以下となる寸法にします。短い確率年の許容放流量で1段目が小さくなり、必要貯留量が増えるときは、その確率年の最高水位より高い位置に2段目を設けると、大きい降雨のときだけ放流量が増え、必要貯留量が減る場合があります。</p>
+            )}
             {usesCircle && <p>手引には円形の式がないため、水位が低い範囲は、矩形の式（5-8）を円の幅に合わせて積分した式で計算します。採用の可否を管理者と確認してください。</p>}
           </div>
         </div>
@@ -133,6 +136,31 @@ export function ExactDischargeForm({ value, exact, result, waterDepthM, allowabl
               </div>
             ))}
           </div>
+          {periods.length > 1 && (
+            <table className="w-full text-xs mt-4 border-t border-gray-300">
+              <caption className="text-left text-sm font-semibold text-gray-700 pt-3 pb-1">確率年ごとの判定</caption>
+              <thead className="text-gray-600">
+                <tr>
+                  <th className="text-left font-normal py-1">確率年</th>
+                  <th className="text-right font-normal">最大放流量<br />(m³/s)</th>
+                  <th className="text-right font-normal">許容放流量<br />(m³/s)</th>
+                  <th className="text-right font-normal">最高水位<br />(m)</th>
+                  <th className="text-right font-normal">判定</th>
+                </tr>
+              </thead>
+              <tbody className="font-mono text-right">
+                {periods.map((x) => (
+                  <tr key={x.returnPeriodYears}>
+                    <td className="text-left py-0.5">1/{x.returnPeriodYears}</td>
+                    <td>{x.routing.maxOutflowM3s.toFixed(3)}</td>
+                    <td>{x.allowableM3s.toFixed(3)}</td>
+                    <td>{x.highWaterDepthM.toFixed(2)}</td>
+                    <td className={x.ok ? 'text-green-700' : 'text-red-600 font-semibold'}>{x.ok ? 'OK' : 'NG'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
           {!depthOk && (
             <p className="text-xs text-red-600 mt-3">最高水位が設計水深を超えています。③構造設計で池の寸法を見直してください。</p>
           )}

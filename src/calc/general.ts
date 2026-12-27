@@ -38,12 +38,27 @@ export interface GeneralInput {
   orificeCount: number
   orificeCoeff: number
   upperOrifices: UpperOrificeInput[] // 2段目以上
+  extraPeriods: PeriodAllowable[] // 計画確率年に加えて判定する、短い確率年の許容放流量
   infiltration: InfiltrationInput // 厳密計算法でのみ見込む
   onsite: OnsiteInput             // 同上
   gravel: GravelInput             // 同上（砕石空隙貯留浸透施設）
 }
 
 export type StorageMethod = 'exact' | 'simplified'
+
+// 確率年ごとの許容放流量
+export interface PeriodAllowable { returnPeriodYears: number; allowableM3s: number }
+export const MAX_EXTRA_PERIODS = 3
+
+// 確率年ごとの貯留追跡計算の結果
+export interface PeriodResult extends PeriodAllowable {
+  coeff: RainfallCoefficients
+  rain: number[]
+  peakInflowM3s: number
+  routing: RoutingResult
+  highWaterDepthM: number         // 池底から
+  ok: boolean                     // 最大放流量が許容放流量以下
+}
 
 // 厳密計算法の計算結果
 export interface ExactResult {
@@ -61,6 +76,7 @@ export interface ExactResult {
   onsite: OnsiteEffect | null
   gravel: GravelEffect | null
   directFlows: number[]           // 調整池へ直接流入する区域の流出量
+  periods: PeriodResult[]         // 判定した確率年（長い順）。先頭は計画確率年
 }
 
 export interface InfiltrationZone {
@@ -120,7 +136,7 @@ export const defaultGeneralInput = (): GeneralInput => ({
   areas: {}, capRunoff: false, sedimentOption: '', sedimentYears: 0, sedimentAreaHa: 0,
   pondType: 'excavated', spillwayWidthM: 3,
   storageMethod: 'exact', orificeShape: 'rect', orificeDiameterM: 0, orificeWidthM: 0, orificeHeightM: 0,
-  orificeCount: 1, orificeCoeff: ORIFICE_COEFF_DEFAULT, upperOrifices: [],
+  orificeCount: 1, orificeCoeff: ORIFICE_COEFF_DEFAULT, upperOrifices: [], extraPeriods: [],
   infiltration: defaultInfiltrationInput(),
   onsite: defaultOnsiteInput(),
   gravel: defaultGravelInput(),
@@ -141,15 +157,36 @@ function zoneRunoff(rain: number[], z: Zone): { flows: number[]; split: ZoneFlow
 
 const add = (a: number[], b: number[]) => a.map((x, i) => x + b[i])
 
+// 追加の確率年のうち、計算できるものを長い順に並べる
+function resolvePeriods(
+  inputs: PeriodAllowable[], rainfall: Record<number, RainfallCoefficients>, planYears: number,
+): { periods: (PeriodAllowable & { coeff: RainfallCoefficients })[]; warnings: string[] } {
+  const periods: (PeriodAllowable & { coeff: RainfallCoefficients })[] = [], warnings: string[] = []
+  for (const x of inputs) {
+    const name = `1/${x.returnPeriodYears} 年確率`
+    const coeff = rainfall[x.returnPeriodYears]
+    if (x.returnPeriodYears >= planYears || !coeff) {
+      warnings.push(`${name}は計画確率年（1/${planYears} 年）より短くないため、確率年ごとの判定に含めていません。`)
+    } else if (periods.some((y) => y.returnPeriodYears === x.returnPeriodYears)) {
+      warnings.push(`${name}が重複しています。先に入力した許容放流量で判定しています。`)
+    } else if (x.allowableM3s <= 0) {
+      warnings.push(`${name}の許容放流量が未入力のため、判定していません。`)
+    } else {
+      periods.push({ ...x, coeff })
+    }
+  }
+  return { periods: periods.sort((a, b) => b.returnPeriodYears - a.returnPeriodYears), warnings }
+}
+
 function calcExact(p: {
-  input: GeneralInput; structure: StructureInput; coeff: RainfallCoefficients
-  runoff: number; areaHa: number; tc: number; allowableM3s: number; sedimentM3: number
+  input: GeneralInput; structure: StructureInput
+  periods: (PeriodAllowable & { coeff: RainfallCoefficients })[]   // 先頭は計画確率年
+  runoff: number; areaHa: number; tc: number; sedimentM3: number
   direct: Zone                  // 調整池へ直接流入する区域
   onsite: Zone | null           // オンサイト貯留施設を経由する区域
   gravel: Zone | null           // 砕石空隙貯留浸透施設を経由する区域
 }): ExactResult {
-  const { input, structure, tc, runoff, areaHa } = p
-  const rain = rearConcentratedRain(p.coeff, tc)
+  const { input, structure, tc, runoff, areaHa, periods } = p
   const poolVolume = (waterDepthM: number) => calcPoolVolume({ ...structure, waterDepthM })
 
   // 堆砂量が占める深さ。その上面をオリフィスの敷高とする
@@ -171,46 +208,68 @@ function calcExact(p: {
   const lowest = (w: number, h: number): PondOrifice =>
     ({ stage: 1, shape: input.orificeShape, widthM: w, heightM: h, count, coeff, sillM: sedimentDepthM })
 
-  // 調整池の貯留追跡。最大流入量が許容放流量以下なら調節は不要
-  const solve = (inflow: number[]) => {
-    const peakInflowM3s = Math.max(...inflow)
-    if (peakInflowM3s <= p.allowableM3s) {
-      return { peakInflowM3s, orifices: [], autoSized: false, routing: passThrough(rain, tc, inflow) }
+  // 確率年ごとの降雨と、区域ごとの流出量
+  const specificDischarge = periods[0].allowableM3s / areaHa
+  const storms = periods.map(({ coeff: c }) => {
+    const rain = rearConcentratedRain(c, tc)
+    return {
+      rain, direct: zoneRunoff(rain, p.direct),
+      onsite: p.onsite && zoneRunoff(rain, p.onsite), gravel: p.gravel && zoneRunoff(rain, p.gravel),
     }
-    const route = (orifices: PondOrifice[], untilPeak = false) =>
-      routeStorage({ rain, tc, inflow, volumeAt, orifice: (h) => totalDischarge(orifices, sedimentDepthM + h), untilPeak })
+  })
+  type Storm = (typeof storms)[number]
+  const onsiteOf = (s: Storm, facility: OnsiteInput) => (p.onsite && s.onsite ? calcOnsite({
+    input: facility, areaHa: p.onsite.areaHa, runoff: p.onsite.runoff,
+    rain: s.rain, tc, inflow: hydrograph(s.onsite.flows, tc), specificDischarge,
+  }) : null)
+  const gravelOf = (s: Storm, facility: GravelInput) => (p.gravel && s.gravel ? calcGravel({
+    input: facility, areaHa: p.gravel.areaHa, runoff: p.gravel.runoff,
+    rain: s.rain, tc, inflow: hydrograph(s.gravel.flows, tc), specificDischarge,
+  }) : null)
+  const onsiteDesign = onsiteOf(storms[0], input.onsite)
+  const gravelDesign = gravelOf(storms[0], input.gravel)
+  // 流出抑制施設のオリフィスは計画降雨で決め、短い確率年でも同じ寸法とする
+  const facilities = storms.map((s, i) => (i === 0 ? { onsite: onsiteDesign, gravel: gravelDesign } : {
+    onsite: onsiteOf(s, { ...input.onsite, orificeM: onsiteDesign?.orifice.widthM ?? 0 }),
+    gravel: gravelOf(s, { ...input.gravel, orificeM: gravelDesign?.orifice?.widthM ?? 0 }),
+  }))
+  // 確率年ごとの調整池への流入量。効果の比較のため、施設ごとに見込まない場合も計算する
+  const pondInflows = (useOnsite: boolean, useGravel: boolean) => storms.map((s, i) => {
+    const { onsite, gravel } = facilities[i]
+    let q = hydrograph(s.direct.flows, tc)
+    if (s.onsite && onsite) q = add(q, useOnsite ? onsite.routing.outflow : hydrograph(s.onsite.flows, tc))
+    if (s.gravel && gravel) q = add(q, useGravel ? gravel.routing.outflow : hydrograph(s.gravel.flows, tc))
+    return q
+  })
+
+  // 調整池の貯留追跡。どの確率年でも最大流入量が許容放流量以下なら調節は不要
+  const solve = (inflows: number[][]) => {
+    const peaks = inflows.map((q) => Math.max(...q))
+    const over = periods.map((_, i) => i).filter((i) => peaks[i] > periods[i].allowableM3s)
+    if (over.length === 0) {
+      return { peaks, orifices: [], autoSized: false, routings: inflows.map((q, i) => passThrough(storms[i].rain, tc, q)) }
+    }
+    const route = (i: number, orifices: PondOrifice[], untilPeak = false) =>
+      routeStorage({ rain: storms[i].rain, tc, inflow: inflows[i], volumeAt, orifice: (h) => totalDischarge(orifices, sedimentDepthM + h), untilPeak })
     const autoSize = () => sizeLowestOrifice({
-      allowableM3s: p.allowableM3s, hasUpper: upper.orifices.length > 0,
-      outflowOf: (m, withUpper) => route([lowest(m, m), ...(withUpper ? upper.orifices : [])], true).maxOutflowM3s,
+      cases: over.length, hasUpper: upper.orifices.length > 0,
+      ratioOf: (k, m, withUpper) =>
+        route(over[k], [lowest(m, m), ...(withUpper ? upper.orifices : [])], true).maxOutflowM3s / periods[over[k]].allowableM3s,
     })
     const size = manual ? null : autoSize()
     const orifices = [size === null ? lowest(widthM, heightM) : lowest(size, size), ...upper.orifices]
-    return { peakInflowM3s, orifices, autoSized: !manual, routing: route(orifices) }
+    return { peaks, orifices, autoSized: !manual, routings: inflows.map((_, i) => route(i, orifices)) }
   }
 
-  const direct = zoneRunoff(rain, p.direct)
-  const onsiteRunoff = p.onsite && zoneRunoff(rain, p.onsite)
-  const gravelRunoff = p.gravel && zoneRunoff(rain, p.gravel)
+  const { rain, direct, onsite: onsiteRunoff, gravel: gravelRunoff } = storms[0]
   const flows = [onsiteRunoff, gravelRunoff].reduce((s, z) => (z ? add(s, z.flows) : s), direct.flows)
-  const specificDischarge = p.allowableM3s / areaHa
-
-  const onsiteDesign = p.onsite && onsiteRunoff ? calcOnsite({
-    input: input.onsite, areaHa: p.onsite.areaHa, runoff: p.onsite.runoff,
-    rain, tc, inflow: hydrograph(onsiteRunoff.flows, tc), specificDischarge,
-  }) : null
-  const gravelDesign = p.gravel && gravelRunoff ? calcGravel({
-    input: input.gravel, areaHa: p.gravel.areaHa, runoff: p.gravel.runoff,
-    rain, tc, inflow: hydrograph(gravelRunoff.flows, tc), specificDischarge,
-  }) : null
-  // 調整池への流入量。効果の比較のため、施設ごとに見込まない場合も計算する
-  const pondInflow = (useOnsite: boolean, useGravel: boolean) => {
-    let q = hydrograph(direct.flows, tc)
-    if (onsiteRunoff && onsiteDesign) q = add(q, useOnsite ? onsiteDesign.routing.outflow : hydrograph(onsiteRunoff.flows, tc))
-    if (gravelRunoff && gravelDesign) q = add(q, useGravel ? gravelDesign.routing.outflow : hydrograph(gravelRunoff.flows, tc))
-    return q
-  }
-  const pond = solve(pondInflow(true, true))
-  const highWaterDepthM = sedimentDepthM + pond.routing.maxDepthM
+  const pond = solve(pondInflows(true, true))
+  const results = periods.map((x, i): PeriodResult => ({
+    ...x, rain: storms[i].rain, peakInflowM3s: pond.peaks[i], routing: pond.routings[i],
+    highWaterDepthM: sedimentDepthM + pond.routings[i].maxDepthM,
+    ok: pond.routings[i].maxOutflowM3s <= x.allowableM3s + 1e-9,
+  }))
+  const { highWaterDepthM } = results[0]
   const orificeWarnings = pond.orifices.length === 0 ? [] : [
     ...upper.warnings,
     ...pond.orifices.filter((o) => Math.min(o.widthM, o.heightM) < MIN_ORIFICE_M - 1e-9).map((o) =>
@@ -224,26 +283,27 @@ function calcExact(p: {
     { onsite: true, design: p.onsite?.infiltration ?? null, flows: onsiteRunoff?.split ?? null },
   ].filter((z): z is InfiltrationZone => z.design !== null && z.flows !== null)
 
-  const withoutOnsite = onsiteDesign ? solve(pondInflow(false, true)) : pond
-  const withoutGravel = gravelDesign ? solve(pondInflow(true, false)) : pond
-  const infiltrationOnly = !gravelDesign ? withoutOnsite : !onsiteDesign ? withoutGravel : solve(pondInflow(false, false))
+  const withoutOnsite = onsiteDesign ? solve(pondInflows(false, true)) : pond
+  const withoutGravel = gravelDesign ? solve(pondInflows(true, false)) : pond
+  const infiltrationOnly = !gravelDesign ? withoutOnsite : !onsiteDesign ? withoutGravel : solve(pondInflows(false, false))
   return {
-    concentrationTimeMin: tc, rain, flows, directFlows: direct.flows, ...pond, orificeWarnings,
-    sedimentDepthM, highWaterDepthM,
+    concentrationTimeMin: tc, rain, flows, directFlows: direct.flows, orificeWarnings,
+    peakInflowM3s: pond.peaks[0], orifices: pond.orifices, autoSized: pond.autoSized, routing: pond.routings[0],
+    sedimentDepthM, highWaterDepthM, periods: results,
     infiltration: zones.length > 0 ? {
       zones,
-      floodStorageWithoutM3: storageOf(solve(hydrograph(rain.map((r) => calcPeakFlow(runoff, r, areaHa)), tc)).routing),
-      floodStorageWithM3: storageOf(infiltrationOnly.routing),
+      floodStorageWithoutM3: storageOf(solve(storms.map((s) => hydrograph(s.rain.map((r) => calcPeakFlow(runoff, r, areaHa)), tc))).routings[0]),
+      floodStorageWithM3: storageOf(infiltrationOnly.routings[0]),
     } : null,
     onsite: onsiteDesign ? {
       design: onsiteDesign,
-      peakInflowWithoutM3s: withoutOnsite.peakInflowM3s,
-      floodStorageWithoutM3: storageOf(withoutOnsite.routing),
+      peakInflowWithoutM3s: withoutOnsite.peaks[0],
+      floodStorageWithoutM3: storageOf(withoutOnsite.routings[0]),
     } : null,
     gravel: gravelDesign && gravelRunoff ? {
       design: gravelDesign, flows: gravelRunoff.flows,
-      peakInflowWithoutM3s: withoutGravel.peakInflowM3s,
-      floodStorageWithoutM3: storageOf(withoutGravel.routing),
+      peakInflowWithoutM3s: withoutGravel.peaks[0],
+      floodStorageWithoutM3: storageOf(withoutGravel.routings[0]),
     } : null,
   }
 }
@@ -347,9 +407,11 @@ export function calcGeneral(p: {
   const sedimentArea = input.sedimentAreaHa || (standard.sedimentArea === 'first' ? areas[0] : area)
   const sedimentM3 = Math.ceil(sedimentArea * sediment.rate * years - 1e-6)
 
+  const extra = resolvePeriods(input.extraPeriods, p.rainfall, p.returnPeriod)
   const exact = zones ? calcExact({
-    input, structure: p.structure, coeff, runoff, areaHa: area, tc: p.concentrationTimeMin,
-    allowableM3s: p.allowableDischargeM3s, sedimentM3, direct: zones.direct, onsite: zones.onsite, gravel: zones.gravel,
+    input, structure: p.structure, runoff, areaHa: area, tc: p.concentrationTimeMin, sedimentM3,
+    periods: [{ returnPeriodYears: p.returnPeriod, allowableM3s: p.allowableDischargeM3s, coeff }, ...extra.periods],
+    direct: zones.direct, onsite: zones.onsite, gravel: zones.gravel,
   }) : null
   const flood = exact ? {
     ...simplified,
@@ -382,6 +444,7 @@ export function calcGeneral(p: {
     warnings.push('手引の標準は厳密計算法（後方集中型・24時間）です。簡便式の適用の可否を河川管理者と事前に協議してください。')
     if (input.infiltration.enabled) warnings.push('簡便式では浸透施設の効果を見込みません。')
     if (input.onsite.enabled) warnings.push('簡便式ではオンサイト貯留施設の効果を見込みません。')
+    if (input.extraPeriods.length > 0) warnings.push('簡便式では確率年ごとの許容放流量を判定しません。')
     if (input.gravel.enabled) warnings.push('簡便式では砕石空隙貯留浸透施設の効果を見込みません。')
   }
   if (exact) {
@@ -390,10 +453,12 @@ export function calcGeneral(p: {
     if (exact.highWaterDepthM > p.structure.waterDepthM + 0.005) {
       warnings.push(`最高水位（池底から ${exact.highWaterDepthM.toFixed(2)} m）が設計水深 ${p.structure.waterDepthM.toFixed(2)} m を超えています。③構造設計で池の寸法を見直してください。必要貯留量は池の寸法に応じて再計算されます。`)
     }
-    warnings.push(...exact.orificeWarnings)
+    warnings.push(...extra.warnings, ...exact.orificeWarnings)
     if (exact.orifices.length > 0 && exact.routing.maxOutflowM3s > p.allowableDischargeM3s + 1e-9) {
       warnings.push('最大放流量が許容放流量を超えています。④放流設備でオリフィスの寸法を見直してください。')
     }
+    warnings.push(...exact.periods.slice(1).filter((x) => !x.ok).map((x) =>
+      `1/${x.returnPeriodYears} 年確率の最大放流量 ${x.routing.maxOutflowM3s.toFixed(3)} m³/s が、許容放流量 ${x.allowableM3s.toFixed(3)} m³/s を超えています。④放流設備でオリフィスの寸法や段の敷高を見直してください。`))
   }
   if (spillway && standard.sedimentArea === 'first' && spillway.returnPeriod === 200) {
     warnings.push('開発面積 5ha 以上の余水吐の規定は未確認のため、参考として 1/200 年確率の 1.2 倍で計算しています。')

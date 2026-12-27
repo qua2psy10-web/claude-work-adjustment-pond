@@ -1,5 +1,5 @@
 import { defaultForestInput } from './calc/forest'
-import { defaultGeneralInput } from './calc/general'
+import { MAX_EXTRA_PERIODS, defaultGeneralInput, type PeriodAllowable } from './calc/general'
 import { MAX_UPPER_ORIFICES, ORIFICE_SHAPE_LABELS, newUpperOrifice } from './calc/orifice'
 import { defaultOutletInput } from './calc/outlet'
 import { FACILITY_TYPES, newFacility, type Facility } from './calc/infiltration'
@@ -66,6 +66,8 @@ const CHOICES: Record<string, readonly string[]> = {
   'dischargeInput.type': ['orifice', 'weir', 'both'],
 }
 
+const EXTRA_PERIODS = Object.values(prefectureStandards).flatMap((s) => s.availableReturnPeriods)
+
 // 計算が終わらなくなるような値を受け付けない
 const MAX_NUMBER = 1e7
 const isNumber = (v: unknown): v is number =>
@@ -110,6 +112,18 @@ function conform(base: unknown, data: unknown, path: string, invalid: string[], 
     if (!Array.isArray(data)) return reject()
     if (data.length > MAX_UPPER_ORIFICES) invalid.push(path)
     return data.slice(0, MAX_UPPER_ORIFICES).map((d) => conform(newUpperOrifice(), d, `${path}[]`, invalid, missing))
+  }
+  if (path === 'generalInput.extraPeriods') {
+    if (!Array.isArray(data)) return reject()
+    if (data.length > MAX_EXTRA_PERIODS) invalid.push(path)
+    return data.slice(0, MAX_EXTRA_PERIODS).flatMap((d): PeriodAllowable[] => {
+      // 確率年は初期値で補えないため、読めなければその行を除く
+      if (!isObject(d) || !EXTRA_PERIODS.includes(d.returnPeriodYears as number)) {
+        invalid.push(path)
+        return []
+      }
+      return [conform({ returnPeriodYears: 0, allowableM3s: 0 }, d, `${path}[]`, invalid, missing) as PeriodAllowable]
+    })
   }
   if (!isObject(base) || !isObject(data)) return reject()
 

@@ -103,14 +103,15 @@ export default function App() {
     return { forest: result && { input: state.forestInput, result }, forestErrors: errors }
   }, [state.basic, state.forestInput, rainfall])
 
+  const { basis, prefecture, returnPeriodYears, allowableDischargeM3s } = state.basic   // 案件名の入力では計算し直さない
   const { general, generalErrors } = useMemo<{ general: GeneralDesign | null; generalErrors: string[] }>(() => {
-    if (state.basic.basis === 'forest') return { general: null, generalErrors: [] }
+    if (basis === 'forest') return { general: null, generalErrors: [] }
     const input = state.generalInput
-    const standard = GENERAL_STANDARDS[state.basic.prefecture]
+    const standard = GENERAL_STANDARDS[prefecture]
     const { result, errors } = calcGeneral({
       input, standard, rainfall,
-      returnPeriod: state.basic.returnPeriodYears,
-      allowableDischargeM3s: state.basic.allowableDischargeM3s,
+      returnPeriod: returnPeriodYears,
+      allowableDischargeM3s,
       concentrationTimeMin: state.hydrologyInput.concentrationTimeMin,
       structure: state.structureInput,
     })
@@ -121,7 +122,7 @@ export default function App() {
       },
       generalErrors: errors,
     }
-  }, [state.basic, state.generalInput, state.hydrologyInput, state.structureInput, rainfall])
+  }, [basis, prefecture, returnPeriodYears, allowableDischargeM3s, state.generalInput, state.hydrologyInput, state.structureInput, rainfall])
 
   // 流域面積は地表区分別面積の合計とする。林地開発基準では流域面積・許容放流量・到達時間を基準から算定した値に置き換える
   const design = useMemo<AppState>(() => {
@@ -186,7 +187,7 @@ export default function App() {
   const dischargeResult = useMemo<DischargeCalcResult | null>(() => {
     if (!structureResult) return null
     const exact = general?.result.exact
-    if (exact) return exactDischargeResult(exact.routing.maxOutflowM3s, design.basic.allowableDischargeM3s)
+    if (exact) return exactDischargeResult(exact)
     return calcDischargeResult({
       ...state.dischargeInput,
       waterDepthM: structureResult.waterDepthM,
@@ -244,6 +245,7 @@ export default function App() {
                   <GeneralForm
                     value={state.generalInput}
                     prefecture={state.basic.prefecture}
+                    returnPeriodYears={state.basic.returnPeriodYears}
                     result={general?.result ?? null}
                     errors={generalErrors}
                     onChange={(generalInput) => setState((s) => ({ ...s, generalInput }))}

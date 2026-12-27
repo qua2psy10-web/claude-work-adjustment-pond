@@ -60,7 +60,20 @@ describe('案件ファイル', () => {
     expect(old.project!.invalid).toEqual([])
   })
 
+  it('確率年ごとの許容放流量を復元し、項目のない以前のファイルは追加なしとして読む', () => {
+    const extraPeriods = [{ returnPeriodYears: 10, allowableM3s: 0.03 }, { returnPeriodYears: 30, allowableM3s: 0 }]
+    const saved = edited((f) => { f.input.generalInput.extraPeriods = extraPeriods }).project!
+    expect(saved.state.generalInput.extraPeriods).toEqual(extraPeriods)
+    expect([saved.invalid, saved.missing]).toEqual([[], []])
+    const old = edited((f) => { delete f.input.generalInput.extraPeriods }).project!
+    expect(old.state.generalInput.extraPeriods).toEqual([])
+    expect(old.invalid).toEqual([])
+  })
+
   it.each<[string, (i: any) => void, string]>([
+    ['対応していない追加の確率年', (i) => { i.generalInput.extraPeriods = [{ returnPeriodYears: 7, allowableM3s: 1 }] }, '流域・調整池の条件'],
+    ['負の追加の許容放流量', (i) => { i.generalInput.extraPeriods = [{ returnPeriodYears: 10, allowableM3s: -1 }] }, '流域・調整池の条件'],
+    ['多すぎる追加の確率年', (i) => { i.generalInput.extraPeriods = Array(9).fill({ returnPeriodYears: 10, allowableM3s: 1 }) }, '流域・調整池の条件'],
     ['知らないオリフィスの形状', (i) => { i.generalInput.orificeShape = 'star' }, '流域・調整池の条件'],
     ['知らない2段目の形状', (i) => { i.generalInput.upperOrifices = [{ ...newUpperOrifice(), shape: 'star' }] }, '流域・調整池の条件'],
     ['壊れた2段目', (i) => { i.generalInput.upperOrifices = [null] }, '流域・調整池の条件'],

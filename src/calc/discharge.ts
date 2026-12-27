@@ -44,12 +44,13 @@ export interface DischargeCalcResult {
   isDischargeOk: boolean
 }
 
-// 厳密計算法では、貯留追跡計算による最大放流量で判定する
-export function exactDischargeResult(maxOutflowM3s: number, allowableDischargeM3s: number): DischargeCalcResult {
+// 厳密計算法では、貯留追跡計算による最大放流量で判定する。確率年ごとに判定するときは、すべて満たす場合だけ OK とする
+export function exactDischargeResult({ periods }: { periods: { routing: { maxOutflowM3s: number }; ok: boolean }[] }): DischargeCalcResult {
+  const { maxOutflowM3s } = periods[0].routing
   const q = Math.round(maxOutflowM3s * 1000) / 1000
   return {
     orificeDischargeM3s: q, weirDischargeM3s: 0, totalDischargeM3s: q,
-    isDischargeOk: maxOutflowM3s <= allowableDischargeM3s + 1e-9,
+    isDischargeOk: periods.every((x) => x.ok),
   }
 }
 

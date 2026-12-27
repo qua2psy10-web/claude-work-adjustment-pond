@@ -6,11 +6,14 @@ import { GENERAL_STANDARDS } from '../../standards/general'
 import { InfiltrationForm } from './InfiltrationForm'
 import { OnsiteForm } from './OnsiteForm'
 import { GravelForm } from './GravelForm'
+import { PeriodsForm } from './PeriodsForm'
+import { prefectureStandards } from '../../standards/ibaraki'
 import type { GeneralInput, GeneralResult, StorageMethod } from '../../calc/general'
 
 interface Props {
   value: GeneralInput
   prefecture: string
+  returnPeriodYears: number
   result: GeneralResult | null
   errors: string[]
   onChange: (v: GeneralInput) => void
@@ -28,7 +31,7 @@ function Field({ label, note, children }: { label: string; note?: string; childr
   )
 }
 
-export function GeneralForm({ value, prefecture, result, errors, onChange }: Props) {
+export function GeneralForm({ value, prefecture, returnPeriodYears, result, errors, onChange }: Props) {
   const standard = GENERAL_STANDARDS[prefecture]
   const set = <K extends keyof GeneralInput>(key: K, v: GeneralInput[K]) => onChange({ ...value, [key]: v })
   const developedHa = value.areas[standard.surfaces[0].key] ?? 0
@@ -97,6 +100,12 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
 
       {standard.exactMethod && value.storageMethod === 'exact' && (
         <>
+          <PeriodsForm
+            value={value.extraPeriods}
+            planYears={returnPeriodYears}
+            available={prefectureStandards[prefecture].availableReturnPeriods}
+            onChange={(v) => set('extraPeriods', v)}
+          />
           <InfiltrationForm
             value={value.infiltration}
             surfaces={standard.surfaces}
@@ -158,6 +167,13 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
                 </span>
               ))}
               {'　'}最大放流量: <strong>{result.exact.routing.maxOutflowM3s.toFixed(3)} m³/s</strong>
+            </div>
+          )}
+          {result.exact && result.exact.periods.length > 1 && (
+            <div>
+              確率年ごとの放流量: {result.exact.periods.map((x, i) => (
+                <span key={x.returnPeriodYears}>{i > 0 && '、'}1/{x.returnPeriodYears} 年 <strong>{x.ok ? 'OK' : 'NG'}</strong></span>
+              ))}
             </div>
           )}
           {result.spillway && <div>余水吐の設計流量: <strong>{result.spillway.dischargeM3s.toFixed(3)} m³/s</strong>（1/{result.spillway.returnPeriod} 年確率 × {result.spillway.factor}、越流水深 {result.spillway.headM.toFixed(2)} m）</div>}

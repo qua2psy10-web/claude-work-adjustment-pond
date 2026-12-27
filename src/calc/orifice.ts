@@ -109,14 +109,28 @@ export function resolveUpperOrifices(inputs: UpperOrificeInput[], bedM: number, 
 }
 
 // 1段目の寸法（正方形の一辺または内径）を 1mm 単位で決める。最大放流量が許容放流量以下となる大きいもの。
+//   確率年ごとに判定するときは、すべて（cases 通り）を満たす寸法とする。ratioOf は k 番目の 最大放流量 / 許容放流量
 //   1段だけなら寸法と最大放流量の大小が一致するので、二分法で求める。
 //   上段があると、1段目を小さくしすぎた場合も水位が上がって上段の放流量が増える。
 //   そこで1段だけの場合の寸法の1.5倍から順に小さくし、合計が許容放流量以下になる最初の寸法を採る。
 export function sizeLowestOrifice(p: {
-  outflowOf: (sizeM: number, withUpper: boolean) => number
-  allowableM3s: number; hasUpper: boolean
+  ratioOf: (k: number, sizeM: number, withUpper: boolean) => number
+  cases: number; hasUpper: boolean
 }): number {
-  const fits = (mm: number, withUpper: boolean) => p.outflowOf(mm / 1000, withUpper) <= p.allowableM3s
+  const cache = new Map<string, number>()
+  const ratio = (k: number, mm: number, withUpper: boolean) => {
+    const key = `${k},${mm},${withUpper}`
+    const known = cache.get(key) ?? p.ratioOf(k, mm / 1000, withUpper)
+    cache.set(key, known)
+    return known
+  }
+  // 直前に超過したものから調べ、1つでも超えたら打ち切る
+  const order = Array.from({ length: p.cases }, (_, k) => k)
+  const fits = (mm: number, withUpper: boolean) => {
+    const failed = order.findIndex((k) => ratio(k, mm, withUpper) > 1)
+    if (failed > 0) order.unshift(...order.splice(failed, 1))
+    return failed < 0
+  }
   const bisect = (from: number, to: number, withUpper: boolean) => {
     let lo = from, hi = to
     while (hi - lo > 1) {
@@ -128,18 +142,22 @@ export function sizeLowestOrifice(p: {
   const alone = bisect(0, MAX_ORIFICE_M * 1000, false)
   if (!p.hasUpper || alone <= 0) return alone / 1000
 
-  let best = { mm: alone, q: Infinity }
-  const scan = (from: number, to: number, step: number): number | null => {
-    for (let mm = from; mm >= Math.max(1, to); mm -= step) {
-      const q = p.outflowOf(mm / 1000, true)
-      if (q <= p.allowableM3s) return mm === from ? mm : bisect(mm, mm + step, true)
-      if (q < best.q) best = { mm, q }
-    }
-    return null
-  }
   const step = Math.max(1, Math.ceil(alone / 20))
-  const found = scan(Math.ceil(alone * 1.5), 1, step)
-    // 見つからなければ、最も少なかった寸法の前後を細かく調べる。それでも超えるときは、超過が最も小さいものとする
-    ?? scan(best.mm + step - 1, best.mm - step + 1, Math.max(1, Math.ceil(step / 8)))
-  return (found ?? best.mm) / 1000
+  const sizes = (from: number, to: number, by: number) =>
+    Array.from({ length: Math.max(0, Math.floor((from - Math.max(1, to)) / by) + 1) }, (_, i) => from - i * by)
+  const scan = (list: number[], by: number): number | null => {
+    const mm = list.find((x) => fits(x, true))
+    return mm === undefined ? null : mm === list[0] ? mm : bisect(mm, mm + by, true)
+  }
+  const least = (list: number[]) => {
+    const worst = list.map((mm) => Math.max(...order.map((k) => ratio(k, mm, true))))
+    return list[worst.indexOf(Math.min(...worst))]
+  }
+  const coarse = sizes(Math.ceil(alone * 1.5), 1, step)
+  const found = scan(coarse, step)
+  if (found !== null) return found / 1000
+  // 見つからなければ、超過が最も小さい寸法の前後を細かく調べる。それでも超えるときは、超過が最も小さいものとする
+  const near = least(coarse), by = Math.max(1, Math.ceil(step / 8))
+  const fine = sizes(near + step - 1, near - step + 1, by)
+  return (scan(fine, by) ?? least([near, ...fine])) / 1000
 }
