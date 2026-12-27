@@ -46,6 +46,10 @@ function planDrawing(s: StructureInput, works: DischargeWorks): Drawing {
   }
   sheet.rect(x0, y0, L, T, { width: 1.2 })
 
+  // ますの外寸（小さすぎて見えないときは 6 pt で描く）
+  const outer = (m: number) => Math.max(6, (m + 2 * works.wallM) * k)
+  const box = { l: outer(works.chamberLengthM), w: Math.min(T, outer(works.chamberWidthM)) }
+
   // 切断位置
   const xa = x0 + L * 0.3
   sheet.line(xa, y0 - 6, xa, y1 + 6, 0.4, CENTER)
@@ -53,28 +57,27 @@ function planDrawing(s: StructureInput, works: DischargeWorks): Drawing {
   sheet.text(xa, y1 + 11, 'A', 'middle')
   sheet.line(x0 - 6, cy, x1 + 6, cy, 0.4, CENTER)
   sheet.text(x0 - 9, cy, 'B', 'end')
-  sheet.text(x1 + 9, cy + Math.max(3, (works.chamberM * k) / 2) + 7, 'B', 'middle')
+  sheet.text(x1 + 9, cy + box.w / 2 + 7, 'B', 'middle')
 
   // 放流施設と余水吐（位置は設計条件にないため仮）
   const items: { y: number; label: string }[] = []
-  const box = Math.max(6, works.chamberM * k)
   if (works.openings.length > 0 || works.weir || works.spillway?.shaft) {
-    sheet.rect(x1, cy - box / 2, box, box, { fill: '#ffffff', width: 0.9 })
+    sheet.rect(x1, cy - box.w / 2, box.l, box.w, { fill: '#ffffff', width: 0.9 })
     if (works.outlet) {
       const half = Math.max(1, (works.outlet.diameterM * k) / 2)
-      for (const dir of [-1, 1]) sheet.line(x1 + box, cy + dir * half, x1 + box + 14, cy + dir * half, 0.7)
+      for (const dir of [-1, 1]) sheet.line(x1 + box.l, cy + dir * half, x1 + box.l + 14, cy + dir * half, 0.7)
     }
     items.push({ y: cy, label: works.spillway?.shaft ? '放流施設・余水吐' : '放流施設' })
   }
   const spill = works.spillway && !works.spillway.shaft ? works.spillway.widthM * k : 0
-  const room = T / 2 - box / 2
+  const room = T / 2 - box.w / 2
   if (spill > 0) {
     const y = spill < room ? y0 + (room - spill) / 2 : y0
     const h = Math.min(spill, T)
     for (const e of [y, y + h]) sheet.line(x1 - 3, e, x1 + 20, e, 0.8)
     items.push({ y: spill < room ? y + h / 2 : y0 + 4, label: `余水吐 B = ${m2(works.spillway!.widthM)} m` })
   }
-  if (items.length > 0) sheet.leaders(Math.max(x1 + 22, x1 + box + (works.outlet ? 16 : 2)), 'right', items)
+  if (items.length > 0) sheet.leaders(Math.max(x1 + 22, x1 + box.l + (works.outlet ? 16 : 2)), 'right', items)
 
   sheet.text(x0 + L * 0.62, cy - Math.min(halfB / 2, 14), '池底 0.00', 'middle', { onWhite: true })
   sheet.dimH(x0, x1, y0 - 16, `L = ${m2(s.poolLengthM)} m`, y0)

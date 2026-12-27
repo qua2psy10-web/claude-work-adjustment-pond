@@ -105,4 +105,29 @@ describe('放流施設の図面', () => {
     expect(textsOf(works!.front)).toContain('越流堰　Lw = 2.00 m　堰天端 1.80 m')
     expect(works!.notes.join()).toContain('敷高は計算条件にない')
   })
+  it('入力した壁厚・ます・管底高で描き、仮の表示と注記をなくす', () => {
+    const { works } = chiba((s) => {
+      s.worksInput = { wallM: 0.25, chamberLengthM: 1.5, chamberWidthM: 1.2, orificeGapM: 0, invertSide: 'below', invertM: 0.8 }
+    }).drawings
+    expect(textsOf(works!.front)).toContain('外幅 1.70 m')
+    expect(textsOf(works!.side)).toEqual(expect.arrayContaining(['1.50 m', '壁厚・底版厚 0.25 m', 'ますの位置の管底高 -0.80 m']))
+    expect([...textsOf(works!.front), ...textsOf(works!.side), ...works!.notes].join()).not.toContain('仮')
+    expect(works!.warnings).toEqual([])
+  })
+  it('一部だけ入力したときは、残りだけを仮とする', () => {
+    const { works } = chiba((s) => { s.worksInput.wallM = 0.25 }).drawings
+    const note = works!.notes.find((n) => n.includes('仮の値であり'))!
+    expect(note).not.toContain('壁厚')
+    expect(note).toContain('ますの内幅')
+  })
+  it('管頂がオリフィスの敷高より高いときと、ますに収まらないときに知らせる', () => {
+    const { works } = chiba((s) => { Object.assign(s.worksInput, { invertSide: 'above', invertM: 0.5, chamberWidthM: 0.1 }) }).drawings
+    expect(works!.warnings.join()).toContain('最下段のオリフィスの敷高')
+    expect(works!.warnings.join()).toContain('収まらない')
+  })
+  it('寸法を入力しても計算結果は変わらない', () => {
+    const a = chiba(), b = chiba((s) => { Object.assign(s.worksInput, { wallM: 0.5, invertSide: 'above', invertM: 9 }) })
+    expect(b.exact).toEqual(a.exact)
+    expect(b.outlet).toEqual(a.outlet)
+  })
 })

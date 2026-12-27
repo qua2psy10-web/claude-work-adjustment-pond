@@ -2,6 +2,7 @@ import type { ChibaFormsInput } from './calc/chibaForms'
 import type { ForestInput } from './calc/forest'
 import type { GeneralInput } from './calc/general'
 import type { OutletInput } from './calc/outlet'
+import type { WorksInput } from './drawings/works'
 
 // 池の断面形状
 export type PoolShape = 'rectangular' | 'trapezoidal'
@@ -84,5 +85,6 @@ export interface AppState {
   structureInput: StructureInput
   dischargeInput: DischargeInput
   outletInput: OutletInput
+  worksInput: WorksInput            // 放流施設の図面だけに使う寸法
   formsInput: ChibaFormsInput       // 千葉県の様式
 }

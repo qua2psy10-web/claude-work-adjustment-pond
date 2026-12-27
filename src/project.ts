@@ -9,6 +9,7 @@ import { FACILITY_TYPES, newFacility, type Facility } from './calc/infiltration'
 import { DAM_TYPE_LABELS, FOREST_RETURN_PERIODS, PERMEABILITY_LABELS } from './standards/forest'
 import { GENERAL_STANDARDS } from './standards/general'
 import { prefectureStandards } from './standards/ibaraki'
+import { INVERT_SIDE_LABELS, defaultWorksInput } from './drawings/works'
 import type { AppState } from './types'
 
 // 入力内容の保存と読み込み。保存するのは入力値だけで、計算結果は読み込み後に計算し直す
@@ -47,12 +48,13 @@ export const defaultState = (): AppState => ({
     weirLengthM: 1.0,
   },
   outletInput: defaultOutletInput(),
+  worksInput: defaultWorksInput(),
   formsInput: defaultChibaForms(),
 })
 
 const SECTION_LABELS: Record<keyof AppState, string> = {
   basic: '基本条件', generalInput: '流域・調整池の条件', forestInput: '林地開発許可基準の条件',
-  hydrologyInput: '水文計算', structureInput: '構造設計', dischargeInput: '放流設備', outletInput: '放流管', formsInput: '県の様式',
+  hydrologyInput: '水文計算', structureInput: '構造設計', dischargeInput: '放流設備', outletInput: '放流管', worksInput: '放流施設の図面', formsInput: '県の様式',
 }
 
 // 選択肢が決まっている項目
@@ -67,6 +69,7 @@ const CHOICES: Record<string, readonly string[]> = {
   'generalInput.upperOrifices[].shape': Object.keys(ORIFICE_SHAPE_LABELS),
   'structureInput.shape': ['rectangular', 'trapezoidal'],
   'structureInput.lining': ['concrete', 'stone', 'block', 'grass'],
+  'worksInput.invertSide': Object.keys(INVERT_SIDE_LABELS),
   'dischargeInput.type': ['orifice', 'weir', 'both'],
   'formsInput.directKind': ['', 'altered', 'unaltered', 'none'],
   'formsInput.policy': ['plan2', 'temporary'],

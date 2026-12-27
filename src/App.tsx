@@ -22,6 +22,7 @@ import { calcDischargeResult, exactDischargeResult } from './calc/discharge'
 import {
   autosave, defaultState, loadAutosave, MAX_FILE_BYTES, parseProject, projectFileName, serializeProject, type ParsedProject,
 } from './project'
+import { WorksForm } from './components/forms/WorksForm'
 import { projectDrawings } from './drawings'
 import { DrawingSvg } from './components/drawings/DrawingSvg'
 import type { AppState, BasicConditions, HydrologyResult } from './types'
@@ -334,6 +335,10 @@ export default function App() {
             {activeTab === 4 && drawings.works && (
               <div className="space-y-4 border-t border-gray-200 pt-6 mt-6">
                 <h3 className="text-sm font-semibold text-gray-700">放流施設構造図（報告書の 6.2 と同じ図）</h3>
+                {drawings.works.front && (
+                  <WorksForm value={state.worksInput} works={drawings.works.model} canCalcOutlet={hasOutlet} onChange={(worksInput) => setState((s) => ({ ...s, worksInput }))} />
+                )}
+                {drawings.works.warnings.map((n) => <p key={n} className="text-sm text-amber-700 bg-amber-50 rounded p-3">{n}</p>)}
                 {drawings.works.front && <DrawingSvg title="正面図（池側から見る）" drawing={drawings.works.front} />}
                 {drawings.works.side && <DrawingSvg title="断面図" drawing={drawings.works.side} />}
                 {drawings.works.spillway && <DrawingSvg title="余水吐 越流部正面図" drawing={drawings.works.spillway} />}
