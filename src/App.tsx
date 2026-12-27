@@ -8,6 +8,7 @@ import { HydrologyForm } from './components/forms/HydrologyForm'
 import { StructureForm } from './components/forms/StructureForm'
 import { DischargeForm } from './components/forms/DischargeForm'
 import { OutletForm } from './components/forms/OutletForm'
+import { Plan1DischargeForm } from './components/forms/Plan1DischargeForm'
 import { ExactDischargeForm } from './components/forms/ExactDischargeForm'
 import { ChibaFormsForm } from './components/forms/ChibaFormsForm'
 import { ReportPreview } from './components/report/ReportPreview'
@@ -18,7 +19,7 @@ import { calcForest, type ForestDesign } from './calc/forest'
 import { calcStructureResult } from './calc/structure'
 import { buildChibaForms } from './calc/chibaForms'
 import { calcOutlet } from './calc/outlet'
-import { calcDischargeResult, exactDischargeResult } from './calc/discharge'
+import { calcDischargeResult, exactDischargeResult, plan1DischargeResult } from './calc/discharge'
 import {
   autosave, defaultState, loadAutosave, MAX_FILE_BYTES, parseProject, projectFileName, serializeProject, type ParsedProject,
 } from './project'
@@ -128,10 +129,16 @@ export default function App() {
     }
   }, [basis, prefecture, returnPeriodYears, allowableDischargeM3s, state.generalInput, state.hydrologyInput, state.structureInput, rainfall])
 
-  // 流域面積は地表区分別面積の合計とする。林地開発基準では流域面積・許容放流量・到達時間を基準から算定した値に置き換える
+  // 流域面積は地表区分別面積の合計とする。雨水排水計画その１では許容放流量も面積から決まる。林地開発基準では流域面積・許容放流量・到達時間を基準から算定した値に置き換える
   const design = useMemo<AppState>(() => {
     if (state.basic.basis !== 'forest') {
-      return { ...state, basic: { ...state.basic, basinAreaHa: general?.result.basinAreaHa ?? 0 } }
+      return {
+        ...state,
+        basic: {
+          ...state.basic, basinAreaHa: general?.result.basinAreaHa ?? 0,
+          allowableDischargeM3s: general?.result.plan1?.allowableM3s ?? state.basic.allowableDischargeM3s,
+        },
+      }
     }
     return {
       ...state,
@@ -192,6 +199,7 @@ export default function App() {
     if (!structureResult) return null
     const exact = general?.result.exact
     if (exact) return exactDischargeResult(exact)
+    if (general?.result.plan1) return plan1DischargeResult(general.result.plan1)
     return calcDischargeResult({
       ...state.dischargeInput,
       waterDepthM: structureResult.waterDepthM,
@@ -212,6 +220,7 @@ export default function App() {
     })
   }, [hasOutlet, general, dischargeResult, state.outletInput, design.basic.allowableDischargeM3s])
 
+  const isPlan1 = !isForest && state.generalInput.storageMethod === 'plan1' && GENERAL_STANDARDS[state.basic.prefecture].plan1 !== null
   const hasForms = !isForest && state.basic.prefecture === 'chiba'
   const forms = useMemo(
     () => (hasForms && general ? buildChibaForms({ state: design, general, outlet }) : null),
@@ -253,7 +262,8 @@ export default function App() {
           <div className="p-4 sm:p-6" key={formKey}>
             {activeTab === 1 && (
               <div className="space-y-6">
-                <BasicConditionsForm value={state.basic} standard={standard} onChange={changeBasic} />
+                <BasicConditionsForm value={state.basic} standard={standard} onChange={changeBasic}
+                  plan1AllowableM3s={isPlan1 ? general?.result.plan1?.allowableM3s ?? 0 : undefined} />
                 {!isForest && (
                   <GeneralForm
                     value={state.generalInput}
@@ -314,7 +324,15 @@ export default function App() {
                 onChange={(generalInput) => setState((s) => ({ ...s, generalInput }))}
               />
             )}
-            {activeTab === 4 && !general?.result.exact && (
+            {activeTab === 4 && general?.result.plan1 && (
+              <Plan1DischargeForm
+                value={state.generalInput}
+                plan1={general.result.plan1}
+                waterDepthM={state.structureInput.waterDepthM}
+                onChange={(generalInput) => setState((s) => ({ ...s, generalInput }))}
+              />
+            )}
+            {activeTab === 4 && !general?.result.exact && !general?.result.plan1 && (
               <DischargeForm
                 value={state.dischargeInput}
                 result={dischargeResult}
@@ -358,6 +376,7 @@ export default function App() {
                 value={state.formsInput}
                 projectName={state.basic.projectName}
                 forms={forms}
+                isPlan1={isPlan1}
                 isDam={state.generalInput.pondType !== 'excavated'}
                 returnPeriods={standard.availableReturnPeriods}
                 onChange={(formsInput) => setState((s) => ({ ...s, formsInput }))}

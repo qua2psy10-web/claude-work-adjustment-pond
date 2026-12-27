@@ -66,8 +66,27 @@ export function GeneralForm({ value, prefecture, returnPeriodYears, result, erro
           <select value={value.storageMethod} onChange={(e) => set('storageMethod', e.target.value as StorageMethod)} className={inputCls}>
             <option value="exact">厳密計算法（県の標準）</option>
             <option value="simplified">簡便式</option>
+            {standard.plan1 && <option value="plan1">雨水排水計画その1（地域別の容量）</option>}
           </select>
         </Field>
+      )}
+      {standard.plan1 && value.storageMethod === 'plan1' && (
+        <div className="space-y-3">
+          <Field label="1ha当たりの必要洪水調節容量" note="手引の図4-1 による区域。浸透施設やオンサイト貯留施設を計画する場合、暫定調整池の場合は、その1を使えません">
+            <select value={value.plan1Area} onChange={(e) => set('plan1Area', e.target.value)} className={inputCls}>
+              <option value="">選択してください</option>
+              {standard.plan1.areas.map((a) => <option key={a.id} value={a.id}>{a.rate.toLocaleString()} m³/ha の区域</option>)}
+            </select>
+          </Field>
+          <dl className="text-xs text-gray-600 bg-gray-50 rounded p-3 space-y-2">
+            {standard.plan1.areas.map((a) => (
+              <div key={a.id} className={a.id === value.plan1Area ? 'text-gray-900' : ''}>
+                <dt className="font-semibold">{a.rate.toLocaleString()} m³/ha</dt><dd>{a.places}</dd>
+              </div>
+            ))}
+            {!result?.plan1 && <div>{standard.plan1.note}</div>}
+          </dl>
+        </div>
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">

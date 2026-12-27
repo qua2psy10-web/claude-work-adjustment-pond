@@ -1,5 +1,5 @@
 import type { ExactResult } from '../calc/general'
-import { orificeSize } from '../calc/orifice'
+import { orificeSize, type PondOrifice } from '../calc/orifice'
 import { AIR_PIPE_MM, type OutletResult } from '../calc/outlet'
 import type { SpillwayResult } from '../calc/spillway'
 import type { DischargeInput, StructureInput } from '../types'
@@ -23,14 +23,15 @@ export interface DischargeWorks {
 }
 
 export function dischargeWorks(p: {
-  structure: StructureInput; discharge: DischargeInput; exact: ExactResult | null
+  structure: StructureInput; discharge: DischargeInput; exact: ExactResult | null; plan1Orifice?: PondOrifice | null
   outlet: OutletResult | null; spillway: SpillwayResult | null; spillwayWidthM: number; shaft: boolean
 }): DischargeWorks {
   const { exact, discharge: d, outlet, spillway } = p
-  const hasOrifice = !exact && d.type !== 'weir' && d.orificeDiameterM > 0, hasWeir = !exact && d.type !== 'orifice' && d.weirLengthM > 0
-  const openings: Opening[] = exact
-    ? exact.orifices.map((o) => ({
-        name: exact.orifices.length > 1 ? `${o.stage}段目` : 'オリフィス', circle: o.shape === 'circle',
+  const designed = exact?.orifices ?? (p.plan1Orifice ? [p.plan1Orifice] : null)     // 計算で敷高まで決めたオリフィス
+  const hasOrifice = !designed && d.type !== 'weir' && d.orificeDiameterM > 0, hasWeir = !designed && d.type !== 'orifice' && d.weirLengthM > 0
+  const openings: Opening[] = designed
+    ? designed.filter((o) => o.widthM > 0).map((o) => ({
+        name: designed.length > 1 ? `${o.stage}段目` : 'オリフィス', circle: o.shape === 'circle',
         widthM: o.widthM, heightM: o.heightM, count: o.count, sillM: o.sillM,
       }))
     : hasOrifice ? [{

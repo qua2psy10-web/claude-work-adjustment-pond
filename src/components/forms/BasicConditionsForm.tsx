@@ -7,10 +7,11 @@ import type { PrefectureStandard } from '../../standards/index'
 interface Props {
   value: BasicConditions
   standard: PrefectureStandard
+  plan1AllowableM3s?: number       // 雨水排水計画その１で面積から決まる許容放流量
   onChange: (v: BasicConditions) => void
 }
 
-export function BasicConditionsForm({ value, standard, onChange }: Props) {
+export function BasicConditionsForm({ value, standard, plan1AllowableM3s, onChange }: Props) {
   const set = <K extends keyof BasicConditions>(key: K, v: BasicConditions[K]) =>
     onChange({ ...value, [key]: v })
 
@@ -84,7 +85,14 @@ export function BasicConditionsForm({ value, standard, onChange }: Props) {
           </select>
           <p className="text-xs text-gray-500 mt-1">出典: {standard.rainfall.source}</p>
         </div>
-        {!isForest && (
+        {!isForest && plan1AllowableM3s !== undefined && (
+          <div className="text-sm">
+            <span className="block font-medium text-gray-700 mb-1">許容放流量 (m³/s)</span>
+            <span className="block bg-gray-50 rounded px-3 py-2">{plan1AllowableM3s > 0 ? plan1AllowableM3s.toFixed(3) : '－'}</span>
+            <span className="block text-xs text-gray-500 mt-1">雨水排水計画その1では 0.025 m³/s/ha × 流域面積 とします</span>
+          </div>
+        )}
+        {!isForest && plan1AllowableM3s === undefined && (
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="allowable">許容放流量 (m³/s)</label>
             <NumberInput

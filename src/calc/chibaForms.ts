@@ -1,6 +1,6 @@
 // 千葉県の雨水排水計画の様式（様式-1～8）に記入する値
 // 出典: 千葉県「宅地開発等に伴う雨水排水・貯留浸透計画策定の手引」様式-1～8、「同 手引の解説」資料-5 記入例
-//   様式-4（雨水排水計画その1）は、このアプリの計算対象（その2）と方法が異なるため作成しない
+//   雨水排水計画その1で計算した場合は様式-4、その2の場合は様式-5(1) を作成する
 
 import type { AppState } from '../types'
 import type { RainfallCoefficients } from '../standards/rainfall'
@@ -99,6 +99,7 @@ export interface ZoneRow {
 export interface ChibaForms {
   form1: { developedHa: string; before: string[]; landUse: { name: string; area: string; ratio: string }[]; landUseTotal: string }
   form2: { q: string; qc: string; region: string; years: string; formula: string; qcAdopted: string; hasInfiltration: boolean; hasOnsite: boolean }
+  plan1: { rate: string } | null        // 雨水排水計画その1（1ha当たりの必要洪水調節容量）
   form3: {
     sections: string[][]; minimum: string
     areaHa: string; rate: string; f: string
@@ -173,7 +174,9 @@ export function buildChibaForms(p: {
 }): ChibaForms {
   const { state, general: { input, result: g }, outlet } = p
   const { basic, structureInput: pool, formsInput: x } = state
-  const { exact, spillway } = g
+  const { exact, spillway, plan1 } = g
+  const planForm = plan1 ? '様式-4' : '様式-5'
+  const qcBasis = plan1 ? '' : x.qcBasis        // その1では様式-3を省略できる
   const region = prefectureStandards[basic.prefecture].rainfall.regions[basic.rainfallRegion]
   const planCoeff = region.coefficients[basic.returnPeriodYears]
   const tc = state.hydrologyInput.concentrationTimeMin
@@ -197,7 +200,9 @@ export function buildChibaForms(p: {
   const developed = a1 + x.directHa
   if (x.directKind === 'none' && x.directHa > 0) warnings.push('直接流出域を「なし」としていますが、直接流出域面積が入力されています。')
   if ((x.directKind === 'altered' || x.directKind === 'unaltered') && x.directHa <= 0) warnings.push('直接流出域があるとしていますが、直接流出域面積が入力されていません。')
-  if (x.directKind === 'altered') warnings.push('改変のある直接流出域がある場合は、手引 第5条(4) により許容放流量または必要洪水調節容量の算定が変わります。本計算には反映していません。')
+  if (x.directKind === 'altered') warnings.push(plan1
+    ? '改変のある直接流出域がある場合は、雨水排水計画その1では計画できません（様式-4 注1）。①で厳密計算法を選び、様式-5を作成してください。'
+    : '改変のある直接流出域がある場合は、手引 第5条(4) により許容放流量または必要洪水調節容量の算定が変わります。本計算には反映していません。')
 
   // 様式-1
   const before = [x.before.forest, x.before.field, x.before.residential, x.before.other, x.before.public]
@@ -231,19 +236,19 @@ export function buildChibaForms(p: {
   // 放流先河川の流下能力
   const sections = x.sections.map((s) => ({ s, r: sectionFlow(s) }))
   const specifics = sections.flatMap(({ r }) => (r?.specific ? [r.specific] : []))
-  const capacity = x.qcBasis === 'capacity' && specifics.length > 0 ? Math.min(...specifics) : null
+  const capacity = qcBasis === 'capacity' && specifics.length > 0 ? Math.min(...specifics) : null
   const adopted = qa > 0 ? qa / a : null
   if (capacity !== null && adopted !== null && adopted > capacity / 100 + 5e-5) {
     warnings.push(`計算に用いた許容放流比流量 ${f3(adopted)} m³/s/ha が、放流先河川の流下能力から求めた値 ${f3(capacity / 100)} m³/s/ha を超えています。①基本条件の許容放流量を見直してください。`)
   }
-  need('様式-2', [
+  if (!plan1) need('様式-2', [
     ['放流先河川の計画規模（流出量の比流量）', riverCoeff], ['直接流出域の有無', x.directKind], ['許容放流比流量の考え方', x.qcBasis],
   ])
   const hasInfiltration = Boolean(exact?.infiltration || exact?.gravel)
   const hasOnsite = Boolean(exact?.onsite)
 
   let form3: ChibaForms['form3'] = null
-  if (x.qcBasis === 'capacity') {
+  if (qcBasis === 'capacity') {
     const hasTc = x.channelLengthM > 0 && x.velocityMs > 0
     const tcCalc = hasTc ? x.channelLengthM / (60 * x.velocityMs) + x.inletMin : null
     if (tcCalc !== null && Math.abs(Math.max(10, tcCalc) - tc) > 0.5) {
@@ -275,7 +280,7 @@ export function buildChibaForms(p: {
 
   // 様式-5。HWL は設計水深の水位とし、余裕高は HHWL（掘込み式は HWL）から天端までとする
   const depth = pool.waterDepthM
-  const sedimentDepth = exact ? exact.sedimentDepthM : depthForVolume(pool, g.sedimentM3) ?? 0
+  const sedimentDepth = exact ? exact.sedimentDepthM : plan1 ? plan1.orifice.sillM : depthForVolume(pool, g.sedimentM3) ?? 0
   const volumeM3 = Math.max(0, calcPoolVolume({ ...pool, waterDepthM: depth }) - g.sedimentM3)
   if (Math.floor(volumeM3 + 1e-6) < g.floodStorageM3) {
     warnings.push(`洪水調節容量 ${f0(Math.floor(volumeM3))} m³ が、必要洪水調節容量 ${f0(g.floodStorageM3)} m³ に足りません。③構造設計を見直してください。`)
@@ -299,14 +304,15 @@ export function buildChibaForms(p: {
   const work = sedimentM3('construction'), done = sedimentM3(g.sediment.id === 'park' ? 'park' : g.sediment.id === 'completed' ? 'completed' : x.completedSediment)
 
   const simple = state.dischargeInput
-  const orifices = exact
-    ? exact.orifices.map((o) => ({
+  const designed = exact?.orifices ?? (plan1 ? [plan1.orifice] : null)
+  const orifices = designed
+    ? designed.map((o) => ({
         size: `${o.shape === 'circle' ? `φ${f3(o.widthM)}` : `${f3(o.widthM)}×${f3(o.heightM)}`}${o.count > 1 ? `（${o.count}個）` : ''}`,
         b: f3(o.widthM), d: f3(o.heightM), sillM: o.sillM,
       }))
     : simple.type === 'weir' ? []
     : [{ size: `φ${f3(simple.orificeDiameterM)}${simple.orificeCount > 1 ? `（${simple.orificeCount}個）` : ''}`, b: f3(simple.orificeDiameterM), d: f3(simple.orificeDiameterM), sillM: sedimentDepth }]
-  if (!exact && simple.type !== 'orifice') warnings.push('放流設備の越流堰は、様式-5に記入する欄がないため記載していません。')
+  if (!designed && simple.type !== 'orifice') warnings.push('放流設備の越流堰は、様式-5に記入する欄がないため記載していません。')
   if (orifices.length > 1) warnings.push('オリフィスが複数段のため、様式-5(2)の図には最下段だけを記入しています。')
 
   const inf = exact?.infiltration?.zones ?? []
@@ -318,8 +324,8 @@ export function buildChibaForms(p: {
   const crest = tp(crestH), freeboardM = pool.freeboardM - headM
   const hhwl = spillway ? tp(depth + headM) : NA
   const orificeSills = orifices.map((o) => tp(o.sillM)).filter(Boolean).join('\n')
-  need('様式-5', [
-    ['調整池名称', x.pondName], ['調整池底の標高', bed !== null],
+  need(planForm, [
+    ['調整池名称', x.pondName], ...(plan1 ? [['直接流出域の有無', x.directKind]] as [string, unknown][] : []), ['調整池底の標高', bed !== null],
     ...(dam ? [['基礎地盤の標高', foundation !== null], ['堤体の天端幅', x.crestWidthM], ['放流管の口径（④放流設備）', outlet]] as [string, unknown][] : []),
   ])
 
@@ -478,10 +484,11 @@ export function buildChibaForms(p: {
       region: region.name, years: `1 / ${basic.returnPeriodYears}`, formula: rainfallFormula(planCoeff),
       qcAdopted: adopted === null ? '' : f3(adopted), hasInfiltration, hasOnsite,
     },
+    plan1: plan1 && { rate: f0(plan1.area.rate) },
     form3, form5, drawing, form6, form7, missing, warnings,
   }
 }
 
 export const formNames = (f: ChibaForms) => [
-  '様式-1', '様式-2', ...(f.form3 ? ['様式-3'] : []), '様式-5(1)(2)', ...(f.form6 ? ['様式-6(1)～(3)'] : []), ...(f.form7 ? ['様式-7'] : []), '様式-8',
+  '様式-1', '様式-2', ...(f.form3 ? ['様式-3'] : []), ...(f.plan1 ? ['様式-4', '様式-5(2)'] : ['様式-5(1)(2)']), ...(f.form6 ? ['様式-6(1)～(3)'] : []), ...(f.form7 ? ['様式-7'] : []), '様式-8',
 ]

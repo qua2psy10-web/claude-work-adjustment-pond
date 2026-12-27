@@ -18,7 +18,8 @@ import { StageCurvePage, SummaryPage } from './SummarySections'
 import { DrawingPages, DrawingPdf } from './DrawingPages'
 import { ForestBasinPage, ForestSpillwaySection } from './ForestSections'
 import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
-import { orificeSize } from '../calc/orifice'
+import { ORIFICE_SHAPE_LABELS, orificeSize } from '../calc/orifice'
+import { Plan1DischargeSection, Plan1StorageBody } from './Plan1Sections'
 import { ExactCharts, ExactMiniCharts, ExactDischargeSection, ExactStorageBody, PeriodsPage, GravelPage, InfiltrationPage, OnsitePage, AppendixPages, appendixTables, gravelSection, onsiteSection, orificeRows, orificeTypeLabel } from './ExactSections'
 
 // Noto Sans JP（publicディレクトリにバンドル）で日本語フォントを登録
@@ -162,6 +163,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const gr = general?.result
   const design = fr ?? gr
   const exact = gr?.exact ?? null
+  const plan1 = gr?.plan1 ?? null
   const generalStandard = GENERAL_STANDARDS[basic.prefecture]
   const forestStandard = FOREST_STANDARDS[basic.prefecture]
   const region = standard?.rainfall.regions[basic.rainfallRegion]
@@ -188,8 +190,8 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const basinTitle = fr ? '2.1 流域条件及び許容放流量' : '2.1 流域条件及び設計堆砂量'
   const sec = (n: number) => `2.${n + extra}`
   const chartTitle = `${sec(2)} ${exact ? 'ハイエトグラフ、ハイドログラフ及び水位・貯留量曲線' : 'ハイドログラフ及び貯留量曲線'}`
-  // 短い確率年でも判定する場合は、その節（1ページ）がグラフの後に加わる
-  const periods = exact && exact.periods.length > 1 ? 1 : 0
+  // 短い確率年でも判定する場合は、その節（1ページ）がグラフの後に加わる。雨水排水計画その１ではグラフのページがないため1ページ減る
+  const periods = plan1 ? -1 : exact && exact.periods.length > 1 ? 1 : 0
   const extraPeriods = exact?.periods.slice(1) ?? []
   const periodsTitle = `${sec(3)} 確率年ごとの放流量`
   const { levels } = drawings
@@ -217,11 +219,12 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const shapeLabel = structureInput.shape === 'rectangular' ? '矩形' : '台形'
   const dischargeTypeLabel =
     exact ? orificeTypeLabel(exact)
+    : plan1 ? `オリフィス（${ORIFICE_SHAPE_LABELS[plan1.orifice.shape]}）`
     : dischargeInput.type === 'orifice' ? 'オリフィス'
     : dischargeInput.type === 'weir' ? '越流堰'
     : 'オリフィス＋越流堰'
-  const hasOrifice = !exact && (dischargeInput.type === 'orifice' || dischargeInput.type === 'both')
-  const hasWeir = !exact && (dischargeInput.type === 'weir' || dischargeInput.type === 'both')
+  const hasOrifice = !exact && !plan1 && (dischargeInput.type === 'orifice' || dischargeInput.type === 'both')
+  const hasWeir = !exact && !plan1 && (dischargeInput.type === 'weir' || dischargeInput.type === 'both')
   // 両方の放流設備や放流管を計算すると 4章が長くなるため、4.2 以降を次のページに分ける
   const split = design && ((hasOrifice && hasWeir) || (outlet && !exact) || (outlet && exact && (exact.orifices.length > 1 || periods > 0))) ? 1 : 0
   const appendix = general && exact ? appendixTables(general, exact, 11 + extra + periods + split) : []
@@ -240,7 +243,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <Text style={styles.coverTitle}>調整池・調節池の計算{'\n'}設計計算書</Text>
         <Text style={styles.coverMid}>{basic.projectName || '（案件名未入力）'}</Text>
         <Text style={styles.coverSub}>
-          {basisTitle}準拠{'\n'}{prefectureName}基準　確率年 1/{basic.returnPeriodYears}年
+          {basisTitle}準拠{'\n'}{prefectureName}基準　{plan1 ? '雨水排水計画その１' : `確率年 1/${basic.returnPeriodYears}年`}
         </Text>
         <Text style={styles.coverDate}>作成日: {new Date().toLocaleDateString('ja-JP')}</Text>
       </Page>
@@ -258,7 +261,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         {exact && onsite && <View style={styles.tocRow}><Text style={styles.tocSection}>2.{onsiteSection(exact)} オンサイト貯留施設</Text><Text style={styles.tocPage}>{onsiteSection(exact) + 1}</Text></View>}
         {exact && gravel && <View style={styles.tocRow}><Text style={styles.tocSection}>2.{gravelSection(exact)} 砕石空隙貯留浸透施設</Text><Text style={styles.tocPage}>{gravelSection(exact) + 1}</Text></View>}
         <View style={styles.tocRow}><Text style={styles.tocSection}>{sec(1)} 必要調節容量</Text><Text style={styles.tocPage}>{2 + extra}</Text></View>
-        <View style={styles.tocRow}><Text style={styles.tocSection}>{chartTitle}</Text><Text style={styles.tocPage}>{3 + extra}</Text></View>
+        {!plan1 && <View style={styles.tocRow}><Text style={styles.tocSection}>{chartTitle}</Text><Text style={styles.tocPage}>{3 + extra}</Text></View>}
         {periods > 0 && <View style={styles.tocRow}><Text style={styles.tocSection}>{periodsTitle}</Text><Text style={styles.tocPage}>{4 + extra}</Text></View>}
         <View style={styles.tocRow}><Text style={styles.tocChapter}>3章 貯留施設</Text><Text style={styles.tocPage}>{4 + extra + periods}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>3.1 貯留施設の容量</Text><Text style={styles.tocPage}>{4 + extra + periods}</Text></View>
@@ -284,7 +287,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <Text style={styles.sectionTitle}>1.1 名称及び年確率</Text>
         <View style={styles.table}>
           <KVRow label="適用基準" value={`${basisTitle}　${isForest ? forestStandard.title : generalStandard.title}`} />
-          <KVRow label="年確率" value={`1/${basic.returnPeriodYears}年`} last />
+          <KVRow label="年確率" value={`1/${basic.returnPeriodYears}年${plan1 ? '　（必要調節容量は地域別の値によるため、参考の流出量だけに用いる）' : ''}`} last />
         </View>
 
         <Text style={styles.sectionTitle}>1.2 基本条件</Text>
@@ -293,7 +296,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           <KVRow label="都道府県" value={prefectureName} />
           <KVRow label="流域面積 A (ha)" value={f3(basic.basinAreaHa)} />
           {general && <KVRow label="調整池の形式" value={DAM_TYPE_LABELS[general.input.pondType]} />}
-          {general && generalStandard.exactMethod && <KVRow label="洪水調節容量の計算方法" value={exact ? '厳密計算法（後方集中型降雨・貯留追跡計算）' : '簡便式'} />}
+          {general && generalStandard.exactMethod && <KVRow label="洪水調節容量の計算方法" value={exact ? '厳密計算法（後方集中型降雨・貯留追跡計算）' : plan1 ? '雨水排水計画その１（地域別の1ha当たりの容量）' : '簡便式'} />}
           <KVRow label="降雨強度式の地域" value={region?.name ?? '－'} />
           <KVRow label="流出係数 f" value={f3(runoffC)} />
           <KVRow label="許容放流量 Qa (m³/s)" value={`${f3(basic.allowableDischargeM3s)}${extraPeriods.map((x) => `　　1/${x.returnPeriodYears} 年確率 ${f3(x.allowableM3s)}`).join('')}`} />
@@ -357,7 +360,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         {general && exact ? (
           <ExactStorageBody general={general} exact={exact}
             allowableDischargeM3s={basic.allowableDischargeM3s} rainRef={refOf('rain')} appendixRef={refOf('pond')} />
-        ) : (
+        ) : general && plan1 ? <Plan1StorageBody general={general} plan1={plan1} /> : (
           <>
             <Text style={styles.clause}>3) 必要調節容量</Text>
             <View style={styles.calcBlock}>
@@ -411,7 +414,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
       </Page>
 
       {/* ============ 2.2 ハイドログラフ・貯留量曲線 ============ */}
-      <Page size="A4" style={styles.page}>
+      {!plan1 && <Page size="A4" style={styles.page}>
         <PageChrome pageNo={3 + extra} />
         <Text style={styles.sectionTitle}>{chartTitle}</Text>
 
@@ -466,7 +469,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         ) : (
           <Text style={styles.clause}>※ 降雨強度式が未設定のためグラフを描画できません。</Text>
         )}
-      </Page>
+      </Page>}
 
       {exact && periods > 0 && (
         <PeriodsPage exact={exact} areaHa={basic.basinAreaHa} title={periodsTitle} pageNo={4 + extra} appendix={appendix} />
@@ -559,7 +562,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
 
         {exact ? (
           <ExactDischargeSection exact={exact} waterDepthM={structureInput.waterDepthM} />
-        ) : <View style={styles.table}>
+        ) : plan1 ? <Plan1DischargeSection plan1={plan1} waterDepthM={structureInput.waterDepthM} /> : <View style={styles.table}>
           <KVRow label="放流施設形式" value={dischargeTypeLabel} />
           {hasOrifice && <KVRow label="オリフィス孔径 D (m)" value={f3(dischargeInput.orificeDiameterM)} />}
           {hasOrifice && <KVRow label="オリフィス個数" value={`${dischargeInput.orificeCount} 個`} />}
@@ -567,7 +570,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           <KVRow label="設計水深 h (m)" value={f2(structureInput.waterDepthM)} last />
         </View>}
 
-        {exact ? null : dischargeResult ? (
+        {exact || plan1 ? null : dischargeResult ? (
           <>
             {hasOrifice && (
               <>
@@ -665,7 +668,8 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
             <ItemRow item="調整池への最大流入量" unit="m³/s" value={f3(exact.peakInflowM3s)}
               note={`${[infiltration && '浸透施設', onsite && 'オンサイト貯留', gravel && '砕石空隙貯留'].filter(Boolean).join('・')}の効果を見込む`} />
           )}
-          <ItemRow item={exact ? '最高水位となる時刻' : '臨界継続時間'} unit="min" value={hydrologyResult ? String(hydrologyResult.criticalDurationMin) : '－'} />
+          {plan1 ? <ItemRow item="1ha当たりの必要洪水調節容量" unit="m³/ha" value={fi(plan1.area.rate)} note="手引 図4-1" />
+            : <ItemRow item={exact ? '最高水位となる時刻' : '臨界継続時間'} unit="min" value={hydrologyResult ? String(hydrologyResult.criticalDurationMin) : '－'} />}
           <ItemRow item="必要貯留量 V（堆砂量を含む）" unit="m³" value={hydrologyResult ? fi(hydrologyResult.requiredStorageM3) : '－'} />
           {design && <ItemRow item="　うち設計堆砂量 Vs" unit="m³" value={fi(design.sedimentM3)} />}
           <ItemRow item="断面形状" unit="－" value={shapeLabel} />
@@ -703,6 +707,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
             <ItemRow key={o.stage} item="オリフィス寸法 / 個数" unit="m / 個" value={`${orificeSize(o)} / ${o.count}`}
               note={exact.orifices.length > 1 ? `最下段（全${exact.orifices.length}段は 4.1）` : ''} />
           ))}
+          {plan1 && <ItemRow item="オリフィス寸法 / 個数" unit="m / 個" value={`${orificeSize(plan1.orifice)} / ${plan1.orifice.count}`} />}
           {hasOrifice && <ItemRow item="オリフィス孔径 / 個数" unit="m / 個" value={`${f3(dischargeInput.orificeDiameterM)} / ${dischargeInput.orificeCount}`} />}
           {hasWeir && <ItemRow item="越流長 Lw" unit="m" value={f2(dischargeInput.weirLengthM)} />}
           <ItemRow item={exact ? '最大放流量 Q' : '合計放流量 Q'} unit="m³/s" value={dischargeResult ? f3(dischargeResult.totalDischargeM3s) : '－'} />
@@ -722,7 +727,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         pageNo={8 + extra + periods + split} title={basic.projectName || '（案件名未入力）'}
         inputs={[
           ['適用基準', basisTitle],
-          ['地域 / 確率年', `${prefectureName} ${region?.name ?? ''} / 1/${basic.returnPeriodYears}年`],
+          plan1 ? ['地域 / 方法', `${prefectureName} ${region?.name ?? ''} / その１`] : ['地域 / 確率年', `${prefectureName} ${region?.name ?? ''} / 1/${basic.returnPeriodYears}年`],
           ['降雨強度式', coeff ? `${coeff.a.toFixed(1)} / (t^${coeff.n.toFixed(4)} + ${coeff.b.toFixed(1)})` : '－'],
           ['流域面積 A', `${f3(basic.basinAreaHa)} ha`],
           ['流出率 f', f3(runoffC)],
@@ -734,7 +739,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           ...(exact && exact.orifices.length > 0
             ? orificeRows(exact, '放流施設').map(({ orifice: o, item, sill }): [string, string] =>
                 [item, `${sill ? '' : 'オリフィス '}${orificeSize(o)}（${o.count}個）${sill && `　${sill}`}`])
-            : [['放流施設', dischargeTypeLabel] as [string, string]]),
+            : [['放流施設', plan1 ? `オリフィス ${orificeSize(plan1.orifice)}（${plan1.orifice.count}個）` : dischargeTypeLabel] as [string, string]]),
         ]}
         results={[
           ['最大流入量', exact ? `${f3(exact.peakInflowM3s)} m³/s` : hydrologyResult ? `${f3(hydrologyResult.peakFlowM3s)} m³/s` : '－'],
@@ -760,7 +765,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         structure={structureInput} levels={levels}
         chart={(width) => general && exact
           ? <ExactMiniCharts general={general} exact={exact} waterDepthM={structureInput.waterDepthM} width={width} />
-          : curveRows.length > 0 ? (
+          : curveRows.length > 0 && !plan1 ? (
             <XYChart width={width} height={250} xMax={tMax} xStep={tMax / 3} xLabel="継続時間 t (min)" yLabel="必要調節容量 V (m³)" yFmt={(v) => Math.round(v).toLocaleString()}
               series={[{ label: 'V(t)', points: curveRows.map(({ t, v }) => ({ x: t, y: v })) }]} legendPos="tl" />
           ) : null}
