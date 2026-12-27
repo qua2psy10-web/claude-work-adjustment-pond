@@ -51,6 +51,10 @@ export function calcPlan1(p: {
   if (maxOutflowM3s > allowableM3s + 1e-9) {
     warnings.push('最大放流量が許容放流量を超えています。④放流設備でオリフィスの寸法を見直してください。')
   }
+  // 必要容量は放流量が許容放流量に近いことを前提とするため、小さすぎる寸法を知らせる
+  if (!autoSized && headM > 0 && maxOutflowM3s < 0.9 * allowableM3s) {
+    warnings.push('オリフィスの放流量が許容放流量の 9 割に届きません。様式-4 の式で求まる寸法より小さく、洪水時にたまる量が必要洪水調節容量を超えるおそれがあります。寸法を見直してください。')
+  }
   return {
     area, dischargeRate: standard.dischargeRate, allowableM3s, floodStorageM3: Math.ceil(area.rate * basinAreaHa - 1e-6),
     orifice, autoSized, headM, maxOutflowM3s, warnings,

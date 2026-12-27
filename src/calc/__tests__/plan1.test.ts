@@ -41,6 +41,9 @@ describe('雨水排水計画その1（千葉県の手引 第4条）', () => {
     const big = run({ orificeWidthM: 0.3, orificeHeightM: 0.3 }).result!
     expect(plan1DischargeResult(big.plan1!).isDischargeOk).toBe(false)
     expect(big.warnings.join()).toContain('最大放流量が許容放流量を超えています')
+    expect(run({ orificeWidthM: 0.1, orificeHeightM: 0.1 }).result!.warnings.join()).toContain('9 割に届きません')
+    expect(run({}).result!.warnings.join()).not.toContain('9 割')
+    expect(run({}).result!.condition).toBeNull()
   })
 
   it('区域が未選択なら計算せず、適用できない条件を知らせる。茨城県では使わない', () => {

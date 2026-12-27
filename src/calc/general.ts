@@ -4,9 +4,11 @@ import {
   FREEBOARD_DAM_M, FREEBOARD_EXCAVATED_M, SPILLWAY_FACTOR,
   type GeneralStandard, type SedimentOption,
 } from '../standards/general'
-import type { StructureInput } from '../types'
+import type { DischargeInput, StructureInput } from '../types'
+import type { DischargeCalcResult } from './discharge'
 import { calcPeakFlow, calcRainfallIntensity, calcRequiredStorage, MAX_DURATION_MIN, UNCONVERGED_WARNING } from './hydrology'
 import { calcSpillway, type SpillwayResult } from './spillway'
+import { checkRelease, releaseCondition, withReleaseCheck, type ReleaseCondition } from './releaseCheck'
 import { calcPoolVolume } from './structure'
 import { calcPlan1, type Plan1Result } from './plan1'
 import {
@@ -124,6 +126,8 @@ export interface GeneralResult {
   requiredFreeboardM: number
   exact: ExactResult | null
   plan1: Plan1Result | null
+  concentrationTimeMin: number
+  condition: ReleaseCondition | null   // 簡便式で最高水位と放流量を判定する条件（厳密計算法と雨水排水計画その１では null）
   warnings: string[]
 }
 
@@ -507,10 +511,24 @@ export function calcGeneral(p: {
       spillway,
       exact,
       plan1,
+      concentrationTimeMin: p.concentrationTimeMin,
+      condition: exact || plan1 ? null : releaseCondition(
+        { areaHa: area, runoffDesign: runoff, concentrationTimeMin: p.concentrationTimeMin },
+        { returnPeriodYears: p.returnPeriod, coeff, allowableM3s: p.allowableDischargeM3s, basis: '' }),
       requiredFreeboardM: spillway ? spillway.headM + FREEBOARD_DAM_M : FREEBOARD_EXCAVATED_M,
       warnings,
     },
   }
+}
+
+// 簡便式の池について、最高水位と放流量を判定する
+export function checkGeneralRelease(
+  base: DischargeCalcResult, r: GeneralResult, structure: StructureInput, discharge: DischargeInput,
+): DischargeCalcResult {
+  return withReleaseCheck(base, r.condition && checkRelease({
+    conditions: [r.condition], sedimentM3: r.sedimentM3, structure, discharge,
+    basin: { areaHa: r.basinAreaHa, runoffDesign: r.runoff, concentrationTimeMin: r.concentrationTimeMin },
+  }))
 }
 
 const EPS = 1e-9

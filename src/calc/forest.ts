@@ -5,7 +5,8 @@ import type { RainfallCoefficients } from '../standards/rainfall'
 import type { DischargeInput, StructureInput } from '../types'
 import type { DischargeCalcResult } from './discharge'
 import { calcSpillway, type SpillwayResult } from './spillway'
-import { calcFloodPoints, checkFloodRelease, floodConditions, floodReleaseOk, isSelected, type FloodPointInput, type FloodResult } from './forestFlood'
+import { calcFloodPoints, floodConditions, isSelected, type FloodPointInput, type FloodResult } from './forestFlood'
+import { checkRelease, withReleaseCheck, type ReleaseCondition } from './releaseCheck'
 import {
   COVERS, FOREST_RUNOFF, SPILLWAY_RETURN_PERIOD,
   type DamType, type ForestCover, type Permeability,
@@ -52,6 +53,7 @@ export interface ForestResult {
   requiredStorageM3: number       // 洪水調節容量 + 堆砂量
   spillway: SpillwayResult | null
   requiredFreeboardM: number
+  planCondition: ReleaseCondition // 計画確率年の判定条件
   flood: FloodResult | null       // 水害の防止。地点の入力がなければ null
   warnings: string[]
 }
@@ -187,21 +189,21 @@ export function calcForest(
       requiredStorageM3: floodStorage + Math.ceil(sediment - 1e-6),
       spillway,
       requiredFreeboardM: spillway ? spillway.headM + 0.6 : 0.3,
+      planCondition: conditions[0],
       flood: flood.points.length > 0 ? { points: flood.points, conditions } : null,
       warnings,
     },
   }
 }
 
-// 水害の防止の条件があれば、設計水深での判定に加えて、確率年ごとの放流量と最高水位もすべて満たす場合だけ OK とする
+// 計画確率年と、水害の防止の n 年確率について、最高水位と放流量を判定する
 export function checkForestRelease(
   base: DischargeCalcResult, r: ForestResult, structure: StructureInput, discharge: DischargeInput,
 ): DischargeCalcResult {
-  const flood = r.flood && checkFloodRelease({
-    conditions: r.flood.conditions, sedimentM3: r.sedimentM3, structure, discharge,
-    basin: { areaHa: r.basinAreaHa, runoffBefore: r.runoff.before, runoffDesign: r.designRunoff, concentrationTimeMin: r.concentrationTimeMin },
-  })
-  return flood ? { ...base, flood: { release: flood, designDepthOk: base.isDischargeOk }, isDischargeOk: base.isDischargeOk && floodReleaseOk(flood) } : base
+  return withReleaseCheck(base, checkRelease({
+    conditions: r.flood?.conditions ?? [r.planCondition], sedimentM3: r.sedimentM3, structure, discharge,
+    basin: { areaHa: r.basinAreaHa, runoffDesign: r.designRunoff, concentrationTimeMin: r.concentrationTimeMin },
+  }))
 }
 
 export interface ForestDesign { input: ForestInput; result: ForestResult }

@@ -338,3 +338,47 @@ it('雨水排水計画その1を選ぶと、区域の選択から様式-4 まで
   expect(screen.getByText(/^作成する様式: .*様式-4、様式-5\(2\)/)).toBeTruthy()
   expect(screen.queryByLabelText(/^許容放流比流量の考え方/)).toBeNull()
 })
+
+describe('孔径が小さすぎて池の容量が足りなくなる場合', () => {
+  const openState = async (edit: (s: ReturnType<typeof defaultState>) => void) => {
+    const state = defaultState()
+    state.dischargeInput.type = 'orifice'
+    edit(state)
+    render(<App />)
+    fireEvent.change(screen.getByLabelText('案件ファイル'), {
+      target: { files: [new File([serializeProject(state)], '案件.json', { type: 'application/json' })] },
+    })
+    await screen.findByText(/「案件.json」を開きました/)
+    fireEvent.click(screen.getByText(/④ 放流設備/))
+  }
+  const diameter = () => screen.getByText('孔径 (m)').parentElement!.querySelector('input')!
+
+  it('防災調整池の簡便式で、水位超過とし、使える孔径の範囲を示す', async () => {
+    await openState((s) => {
+      s.basic.allowableDischargeM3s = 0.2
+      s.generalInput.areas = { developed: 2 }
+      s.structureInput = { ...s.structureInput, bottomWidthM: 20, poolLengthM: 30, waterDepthM: 2, slopeRatio: 1.5 }
+      s.dischargeInput.orificeDiameterM = 0.25
+    })
+    expect(screen.getByText('✓ 放流量 OK')).toBeTruthy()
+    change(diameter(), '0.1')
+    expect(screen.getByText('✗ 水位超過')).toBeTruthy()
+    expect(screen.getByText(/使える孔径の範囲/)).toBeTruthy()
+    change(diameter(), '0.4')
+    expect(screen.getByText('✗ 放流量超過')).toBeTruthy()
+  })
+
+  it('下流の地点がない林地開発で、水位超過とする', async () => {
+    await openState((s) => {
+      s.basic = { ...s.basic, basis: 'forest', prefecture: 'chiba', rainfallRegion: 'chiba', returnPeriodYears: 30 }
+      s.forestInput.areas.before.forest = 4
+      s.forestInput.areas.during.bare = 4
+      s.forestInput.areas.after.bare = 4
+      s.structureInput = { ...s.structureInput, bottomWidthM: 25, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5 }
+      s.dischargeInput.orificeDiameterM = 0.4
+    })
+    expect(screen.getByText('✓ 放流量 OK')).toBeTruthy()
+    change(diameter(), '0.15')
+    expect(screen.getByText('✗ 水位超過')).toBeTruthy()
+  })
+})

@@ -1,8 +1,6 @@
 import type { RainfallCoefficients } from '../standards/rainfall'
-import type { DischargeInput, StructureInput } from '../types'
-import { calcReleaseAt, largestOrificeDiameter } from './discharge'
-import { calcPeakFlow, calcRainfallIntensity, calcSimplifiedStorage, MAX_DURATION_MIN } from './hydrology'
-import { calcPoolVolume, depthForVolume } from './structure'
+import { calcPeakFlow, calcRainfallIntensity, MAX_DURATION_MIN } from './hydrology'
+import { releaseCondition, type ReleaseCondition } from './releaseCheck'
 
 // 林地開発許可「水害の防止」（森林法第10条の2第2項第1号の2）
 // 計画確率年（30年。協議により50年）と、下流の地点が安全に流下できる n 年確率の両方で、許容放流量以下に調節する
@@ -47,20 +45,9 @@ export interface FloodPointResult {
   status: FloodPointStatus
 }
 
-export interface FloodCondition {
-  returnPeriodYears: number
-  coeff: RainfallCoefficients
-  allowableM3s: number
-  basis: string                    // 許容放流量を決めた条件
-  peakM3s: number                  // 調節池の集水区域の開発中・後のピーク流量
-  rcMmhr: number
-  storageM3: number                // 簡便式による洪水調節容量
-  durationMin: number
-}
-
 export interface FloodResult {
   points: FloodPointResult[]
-  conditions: FloodCondition[]     // 確率年の長い順。先頭は計画確率年
+  conditions: ReleaseCondition[]     // 確率年の長い順。先頭は計画確率年
 }
 
 export const isSelected = (p: FloodPointResult) => ['selected', 'weaker', 'required'].includes(p.status)
@@ -131,7 +118,7 @@ export function calcFloodPoints(
 export function floodConditions(
   points: FloodPointResult[], basin: Basin, rainfall: Record<number, RainfallCoefficients>,
   plan: { returnPeriodYears: number; allowableM3s: number; basis: string },
-): FloodCondition[] {
+): ReleaseCondition[] {
   const byYears = new Map<number, { q: number; basis: string }>()
   for (const p of points.filter(isSelected)) {
     if (p.returnPeriodYears >= plan.returnPeriodYears) continue
@@ -142,81 +129,6 @@ export function floodConditions(
     { years: plan.returnPeriodYears, q: plan.allowableM3s, basis: plan.basis },
     ...[...byYears].sort((a, b) => b[0] - a[0]).map(([years, x]) => ({ years, ...x })),
   ]
-  const { areaHa, runoffDesign: f, concentrationTimeMin: tc } = basin
-  return list.map(({ years, q, basis }) => {
-    const coeff = rainfall[years]
-    const peak = calcPeakFlow(f, calcRainfallIntensity(tc, coeff), areaHa)
-    const { volumeM3, durationMin } = requiredVolume(coeff, basin, q)
-    return {
-      returnPeriodYears: years, coeff, allowableM3s: q, basis, peakM3s: peak,
-      rcMmhr: (360 * q) / (f * areaHa), storageM3: Math.ceil(volumeM3), durationMin,
-    }
-  })
+  return list.map(({ years, q, basis }) =>
+    releaseCondition(basin, { returnPeriodYears: years, coeff: rainfall[years], allowableM3s: q, basis }))
 }
-
-// 放流量が q のときに必要な調節容量（簡便式）。ピーク流量が q 以下なら 0
-function requiredVolume(coeff: RainfallCoefficients, { areaHa, runoffDesign: f, concentrationTimeMin: tc }: Basin, q: number) {
-  return calcPeakFlow(f, calcRainfallIntensity(tc, coeff), areaHa) > q + 1e-9
-    ? calcSimplifiedStorage(coeff, (360 * q) / (f * areaHa), f, areaHa)
-    : { volumeM3: 0, durationMin: tc }
-}
-
-export interface FloodPeriodCheck {
-  condition: FloodCondition
-  levelM: number                   // 最高水位（池底から）
-  outflowM3s: number               // そのときの放流量
-  storageM3: number                // そのときの調節容量（堆砂量を除く）
-  dischargeOk: boolean
-  levelOk: boolean                 // 設計水深以下
-}
-
-export interface FloodRelease {
-  checks: FloodPeriodCheck[]
-  maxOrificeM: number | null       // すべての確率年で許容放流量以下となる最大の孔径（オリフィスだけの場合）
-}
-
-const LEVEL_TOLERANCE = 0.005
-
-// 同じ池と放流施設で、確率年ごとの最高水位と放流量を求める。
-// 水位が高いほど放流量は増え、放流量が増えるほど簡便式の必要容量は減るため、
-// 「水位までの容量 = 堆砂量 + その水位の放流量での必要容量」となる水位は1つに決まる
-export function checkFloodRelease(p: {
-  conditions: FloodCondition[]; basin: Basin; sedimentM3: number; structure: StructureInput; discharge: DischargeInput
-}): FloodRelease | null {
-  const { conditions, basin, sedimentM3, structure, discharge } = p
-  if (conditions.length < 2) return null
-  const H = structure.waterDepthM
-  const releaseAt = (h: number) => calcReleaseAt(discharge, H, h)
-  const volumeAt = (waterDepthM: number) => calcPoolVolume({ ...structure, waterDepthM })
-  const bottom = depthForVolume(structure, sedimentM3)
-  if (bottom === null || !(H > 0)) return null
-
-  // 池の幅か長さが未入力なら、水位が決まらない
-  if (depthForVolume(structure, sedimentM3 + 1) === null) return null
-
-  const checks = conditions.map((condition): FloodPeriodCheck => {
-    const need = (q: number) => requiredVolume(condition.coeff, basin, q).volumeM3
-    let lo = bottom, hi = depthForVolume(structure, sedimentM3 + need(releaseAt(bottom))) ?? bottom
-    for (let i = 0; i < 40 && hi - lo > 1e-6; i++) {
-      const mid = (lo + hi) / 2
-      if (volumeAt(mid) - sedimentM3 < need(releaseAt(mid))) lo = mid
-      else hi = mid
-    }
-    const outflow = Math.min(releaseAt(hi), condition.peakM3s)
-    return {
-      condition, levelM: hi, outflowM3s: outflow, storageM3: Math.max(0, Math.ceil(volumeAt(hi) - sedimentM3 - 1e-6)),
-      dischargeOk: outflow <= condition.allowableM3s + 1e-6, levelOk: hi <= H + LEVEL_TOLERANCE,
-    }
-  })
-
-  // 許容放流量で必要な容量がたまる水位の放流量が許容放流量以下なら、つり合う放流量も許容放流量以下になる。
-  // 計画確率年は、これまでと同じく設計水深でも許容放流量以下とする
-  const limits = conditions.map((c, i) => {
-    if (i > 0 && c.peakM3s <= c.allowableM3s) return Infinity   // 調節しなくても許容放流量以下
-    const level = depthForVolume(structure, sedimentM3 + requiredVolume(c.coeff, basin, c.allowableM3s).volumeM3) ?? H
-    return largestOrificeDiameter(c.allowableM3s, i === 0 ? Math.max(H, level) : level, discharge.orificeCount)
-  })
-  return { checks, maxOrificeM: discharge.type === 'orifice' ? Math.floor(Math.min(...limits) * 1000 + 1e-6) / 1000 : null }
-}
-
-export const floodReleaseOk = (r: FloodRelease) => r.checks.every((c) => c.dischargeOk && c.levelOk)

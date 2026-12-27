@@ -16,7 +16,7 @@ import type { ProjectDrawings } from '../drawings'
 import { XYChart } from './charts'
 import { StageCurvePage, SummaryPage } from './SummarySections'
 import { DrawingPages, DrawingPdf } from './DrawingPages'
-import { FLOOD_TITLE, ForestBasinPage, ForestFloodPage, ForestReleaseSection, ForestSpillwaySection } from './ForestSections'
+import { FLOOD_TITLE, ForestBasinPage, ForestFloodPage, ForestSpillwaySection, ReleaseSection } from './ForestSections'
 import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
 import { ORIFICE_SHAPE_LABELS, orificeSize } from '../calc/orifice'
 import { Plan1DischargeSection, Plan1StorageBody } from './Plan1Sections'
@@ -187,7 +187,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const gravel = exact?.gravel ?? null
   // 浸透施設・オンサイト貯留施設・砕石空隙貯留浸透施設を見込む場合は、それぞれの節（1ページ）が 2.1 の後に加わる
   const flood = fr?.flood ?? null                    // 水害の防止（2.2 の1ページが加わる）
-  const release = dischargeResult?.flood?.release ?? null
+  const release = dischargeResult?.release ?? null
   const extra = (design ? 1 : 0) + (flood ? 1 : 0) + (infiltration ? 1 : 0) + (onsite ? 1 : 0) + (gravel ? 1 : 0)
   const basinTitle = fr ? '2.1 流域条件及び許容放流量' : '2.1 流域条件及び設計堆砂量'
   const sec = (n: number) => `2.${n + extra}`
@@ -241,10 +241,10 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
     ? <ForestSpillwaySection forest={forest} freeboardM={structureInput.freeboardM} />
     : general ? <GeneralStructureSection general={general} /> : null
   const structureSection = <>{spillwaySection}{outlet && <OutletSection outlet={outlet} />}</>
-  const designDepthOk = dischargeResult?.flood?.designDepthOk ?? dischargeResult?.isDischargeOk
+  const designDepthOk = dischargeResult?.designDepthOk ?? dischargeResult?.isDischargeOk
   // 両方の放流設備では 4.1 が長いため、次のページの先頭に置く
   const releaseSection = release && (
-    <ForestReleaseSection release={release} waterDepthM={structureInput.waterDepthM} no={hasOrifice && hasWeir ? 4 : 3} />
+    <ReleaseSection release={release} waterDepthM={structureInput.waterDepthM} no={hasOrifice && hasWeir ? 4 : 3} />
   )
   const orificeArea = Math.PI * Math.pow(dischargeInput.orificeDiameterM / 2, 2)
   const weirHead = structureInput.waterDepthM * 0.1
@@ -737,7 +737,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
             value={dischargeResult ? (dischargeResult.isDischargeOk ? 'OK' : 'NG') : '－'}
             note={!dischargeResult ? '' : exact && periods > 0
               ? `確率年ごとに判定（${sec(3)}）`
-              : release ? '確率年ごとに判定（4.1）'
+              : release ? (release.checks.length > 1 ? '確率年ごとに判定（4.1）' : '最高水位を含めて判定（4.1）')
               : `Q ${dischargeResult.isDischargeOk ? '≤' : '>'} Qa`}
             last={!outlet}
           />

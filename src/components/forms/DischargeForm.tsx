@@ -14,9 +14,14 @@ export function DischargeForm({ value, result, waterDepthM, allowableDischargeM3
   const set = <K extends keyof DischargeInput>(key: K, v: DischargeInput[K]) =>
     onChange({ ...value, [key]: v })
 
-  const flood = result?.flood?.release
-  const totalOk = result?.flood?.designDepthOk ?? result?.isDischargeOk
-  const levelOnly = totalOk && flood?.checks.every((c) => c.dischargeOk)
+  const release = result?.release
+  const totalOk = result?.designDepthOk ?? result?.isDischargeOk
+  // 設計水深を超えた水位での放流量の超過は、水位超過の結果なので「水位超過」とする
+  const levelOnly = totalOk && release?.checks.every((c) => c.dischargeOk || !c.levelOk)
+  const multi = release && release.checks.length > 1
+  const min = release?.minOrificeM ?? null, max = release?.maxOrificeM ?? null
+  const sized = value.type === 'orifice' && release !== undefined
+  const range = min !== null && max !== null && min <= max
 
   return (
     <div className="space-y-6">
@@ -95,10 +100,10 @@ export function DischargeForm({ value, result, waterDepthM, allowableDischargeM3
                   <span className="font-mono">{Number(allowableDischargeM3s.toFixed(3))} m³/s</span>
                 </div>
               </div>
-              {flood && (
+              {release && (
                 <>
                   <table className="w-full text-xs mt-4 border-t border-gray-300">
-                    <caption className="text-left text-sm font-semibold text-gray-700 pt-3 pb-1">確率年ごとの判定（水害の防止）</caption>
+                    <caption className="text-left text-sm font-semibold text-gray-700 pt-3 pb-1">{multi ? '確率年ごとの判定（水害の防止）' : '最高水位の判定'}</caption>
                     <thead className="text-gray-600">
                       <tr>
                         <th className="text-left font-normal py-1">確率年</th>
@@ -109,7 +114,7 @@ export function DischargeForm({ value, result, waterDepthM, allowableDischargeM3
                       </tr>
                     </thead>
                     <tbody className="font-mono text-right">
-                      {flood.checks.map(({ condition: c, outflowM3s, levelM, dischargeOk, levelOk }) => (
+                      {release.checks.map(({ condition: c, outflowM3s, levelM, dischargeOk, levelOk }) => (
                         <tr key={c.returnPeriodYears}>
                           <td className="text-left py-0.5">1/{c.returnPeriodYears}</td>
                           <td className={dischargeOk ? '' : 'text-red-600'}>{outflowM3s.toFixed(3)}</td>
@@ -120,12 +125,15 @@ export function DischargeForm({ value, result, waterDepthM, allowableDischargeM3
                       ))}
                     </tbody>
                   </table>
-                  <p className="text-xs text-gray-600 mt-2">この放流設備でその確率年の雨を調節したときの最高水位と放流量です。上の合計放流量は設計水深のときの値です。</p>
-                  {flood.maxOrificeM !== null && (
-                    <p className="text-xs text-gray-600 mt-1">放流量の条件をすべて満たす最大の孔径: <strong>{flood.maxOrificeM.toFixed(3)} m</strong></p>
+                  <p className="text-xs text-gray-600 mt-2">この池と放流設備で、その確率年の雨を調節したときの最高水位と放流量です。上の合計放流量は、設計水深のときの値です。</p>
+                  {sized && range && (
+                    <p className="text-xs text-gray-600 mt-1">この池で使える孔径の範囲: <strong>{min === max ? min.toFixed(3) : `${min.toFixed(3)} ～ ${max.toFixed(3)}`} m</strong></p>
                   )}
-                  {flood.checks.some((c) => !c.levelOk) && (
-                    <p className="text-xs text-red-600 mt-2">最高水位が設計水深を超えています。③構造設計で池の寸法を見直してください。</p>
+                  {sized && !range && (
+                    <p className="text-xs text-red-600 mt-2">この池の寸法では、放流量と最高水位の両方を満たす孔径がありません。③構造設計で池を大きくしてください。</p>
+                  )}
+                  {release.checks.some((c) => !c.levelOk) && (!sized || range) && (
+                    <p className="text-xs text-red-600 mt-2">最高水位が設計水深を超えています。放流設備が小さいと、池にためる量が増えます。放流設備を大きくするか、③構造設計で池を大きくしてください。</p>
                   )}
                 </>
               )}

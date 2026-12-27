@@ -14,7 +14,7 @@ import { ChibaFormsForm } from './components/forms/ChibaFormsForm'
 import { ReportPreview } from './components/report/ReportPreview'
 import { prefectureStandards } from './standards/ibaraki'
 import { GENERAL_STANDARDS } from './standards/general'
-import { calcGeneral, checkGeneral, type GeneralDesign } from './calc/general'
+import { calcGeneral, checkGeneral, checkGeneralRelease, type GeneralDesign } from './calc/general'
 import { calcForest, checkForestRelease, type ForestDesign } from './calc/forest'
 import { calcStructureResult } from './calc/structure'
 import { buildChibaForms } from './calc/chibaForms'
@@ -205,7 +205,8 @@ export default function App() {
       waterDepthM: structureResult.waterDepthM,
       allowableDischargeM3s: design.basic.allowableDischargeM3s,
     })
-    return forest ? checkForestRelease(base, forest.result, state.structureInput, state.dischargeInput) : base
+    if (forest) return checkForestRelease(base, forest.result, state.structureInput, state.dischargeInput)
+    return general ? checkGeneralRelease(base, general.result, state.structureInput, state.dischargeInput) : base
   }, [state.dischargeInput, state.structureInput, structureResult, forest, general, design.basic.allowableDischargeM3s])
 
   const hasOutlet = general !== null && GENERAL_STANDARDS[state.basic.prefecture].outletPipe
