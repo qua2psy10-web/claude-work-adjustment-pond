@@ -202,7 +202,7 @@ export default function App() {
       input: state.outletInput,
       allowableM3s: design.basic.allowableDischargeM3s,
       dischargeM3s: dischargeResult.totalDischargeM3s,
-      controlled: !exact || exact.orifice !== null,
+      controlled: !exact || exact.orifices.length > 0,
       spillwayFlowM3s: spillway?.dischargeM3s ?? null,
     })
   }, [hasOutlet, general, dischargeResult, state.outletInput, design.basic.allowableDischargeM3s])

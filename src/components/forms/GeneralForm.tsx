@@ -1,3 +1,4 @@
+import { orificeSize } from '../../calc/orifice'
 import type { ReactNode } from 'react'
 import { NumberInput } from '../NumberInput'
 import { DAM_TYPE_LABELS, type DamType } from '../../standards/forest'
@@ -147,10 +148,15 @@ export function GeneralForm({ value, prefecture, result, errors, onChange }: Pro
               （空隙の貯留量 {result.exact.gravel.design.storageM3.toLocaleString()} m³）
             </div>
           )}
-          {result.exact?.orifice && (
+          {result.exact && result.exact.orifices.length > 0 && (
             <div>
-              オリフィス: <strong>{result.exact.orifice.widthM.toFixed(3)} × {result.exact.orifice.heightM.toFixed(3)} m</strong>
-              {result.exact.orifice.count > 1 && ` × ${result.exact.orifice.count} 個`}{result.exact.autoSized && '（自動設定）'}
+              オリフィス: {result.exact.orifices.map((o, i) => (
+                <span key={o.stage}>
+                  {i > 0 && '、'}{result.exact!.orifices.length > 1 && `${o.stage}段目 `}
+                  <strong>{orificeSize(o)} m</strong>{o.count > 1 && ` × ${o.count} 個`}
+                  {o.stage === 1 && result.exact!.autoSized && '（自動設定）'}
+                </span>
+              ))}
               {'　'}最大放流量: <strong>{result.exact.routing.maxOutflowM3s.toFixed(3)} m³/s</strong>
             </div>
           )}

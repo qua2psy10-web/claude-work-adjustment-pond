@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import type { ExactResult, GeneralDesign } from '../calc/general'
 import { rainfallSteps, type RoutingRow } from '../calc/routing'
 import { calcPeakFlow } from '../calc/hydrology'
+import { ORIFICE_SHAPE_LABELS, orificeSize, stageDischarge, type PondOrifice } from '../calc/orifice'
 import { ItemHeader, ItemRow, PageChrome, styles } from './PondReportPDF'
 import { TimePanels, XYChart, type TimePanel } from './charts'
 import { niceScale } from './chartLayout'
@@ -14,10 +15,18 @@ const f2 = (n: number) => n.toFixed(2)
 const f3 = (n: number) => n.toFixed(3)
 const fi = (n: number) => Math.round(n).toLocaleString()
 
-const orificeSize = (exact: ExactResult) =>
-  exact.orifice ? `${f3(exact.orifice.widthM)} × ${f3(exact.orifice.heightM)}` : '－'
-export const orificeLabel = (exact: ExactResult) =>
-  exact.orifice ? `${orificeSize(exact)} / ${exact.orifice.count}` : '－'
+// 放流施設の形式（形状と段数）
+export const orificeTypeLabel = ({ orifices }: ExactResult) => {
+  if (orifices.length === 0) return '－'
+  return `オリフィス（${orifices.length > 1 ? `${orifices.length}段` : ORIFICE_SHAPE_LABELS[orifices[0].shape]}）`
+}
+// 複数段のときは、段ごとに1行とする
+export const orificeRows = (exact: ExactResult, single: string) =>
+  exact.orifices.map((o) => ({
+    orifice: o,
+    item: exact.orifices.length > 1 ? `オリフィス${o.stage}段目` : single,
+    sill: exact.orifices.length > 1 ? `敷高 ${f2(o.sillM)} m` : '',
+  }))
 
 const Lines = ({ children }: { children: ReactNode }) => <View style={styles.calcBlock}>{children}</View>
 const L = ({ children }: { children: ReactNode }) => <Text style={styles.calcLine}>{children}</Text>
@@ -59,17 +68,21 @@ export function ExactStorageBody({ general, exact, allowableDischargeM3s, rainRe
       <Lines>
         <L>dV / dt = Qi - Qo　（流入量と放流量の差を、中央差分により 1 分以下の間隔で計算する）</L>
         <L>V(H) は 3.1 の池形状から求める。設計堆砂量 Vs = {fi(r.sedimentM3)} (m³) が池底にたまるものとし、</L>
-        <L>その上面（池底から {f2(exact.sedimentDepthM)} m）をオリフィスの敷高とする。</L>
+        <L>その上面（池底から {f2(exact.sedimentDepthM)} m）を{exact.orifices.length > 1 ? '最下段の' : ''}オリフィスの敷高とする。</L>
         <L>放流量 Qo(H) は 4.1 による。計算過程は{appendixRef}に示す。</L>
       </Lines>
-      {!exact.orifice && <Lines><L>最大流入量が許容放流量以下のため、洪水調節は不要である。</L></Lines>}
+      {exact.orifices.length === 0 && <Lines><L>最大流入量が許容放流量以下のため、洪水調節は不要である。</L></Lines>}
 
       <View style={styles.table}>
         <ItemHeader />
         <ItemRow item="最大流入量" unit="m³/s" value={f3(exact.peakInflowM3s)} />
         <ItemRow item="最大放流量" unit="m³/s" value={f3(routing.maxOutflowM3s)} note={`許容放流量 ${f3(allowableDischargeM3s)}`} />
-        <ItemRow item="オリフィス寸法 b × d" unit="m" value={orificeSize(exact)}
-          note={!exact.orifice ? '' : exact.autoSized ? '許容放流量以下となる最大寸法' : '入力値'} />
+        {exact.orifices.length === 0 && <ItemRow item="オリフィス寸法 b × d" unit="m" value="－" />}
+        {exact.orifices.slice(0, 1).map((o) => (
+          <ItemRow key={o.stage} item={o.shape === 'circle' ? 'オリフィス内径 D' : 'オリフィス寸法 b × d'} unit="m" value={orificeSize(o)}
+            note={exact.orifices.length > 1 ? `最下段の${exact.autoSized ? '自動設定' : '入力値'}（全${exact.orifices.length}段は 4.1）`
+              : exact.autoSized ? '許容放流量以下となる最大寸法' : '入力値'} />
+        ))}
         <ItemRow item="最高水深（敷高から）" unit="m" value={f3(routing.maxDepthM)} />
         <ItemRow item="最高水位となる時刻" unit="min" value={fi(routing.maxTimeMin)} />
         <ItemRow item="洪水調節容量 Vf" unit="m³" value={r.floodStorageM3.toLocaleString()} note="貯留量の最大値" last />
@@ -381,14 +394,16 @@ function timePanels(general: GeneralDesign, exact: ExactResult, waterDepthM: num
     marker: { x: peakAt, y: exact.peakInflowM3s, label: `Qi 最大 ${f3(exact.peakInflowM3s)} m³/s` },
   }
   // 敷高が低く線の下に文字が入らないときは、曲線と重ならないよう軸名に添える
-  const bedLabel = `オリフィス敷高（設計堆砂面） ${f2(bed)} m`
-  const roomBelow = bed > niceScale(Math.max(waterDepthM, exact.highWaterDepthM)).max * 0.14
+  const multi = exact.orifices.length > 1
+  const bedLabel = multi ? `オリフィス敷高 ${exact.orifices.map((o) => f2(o.sillM)).join('・')} m` : `オリフィス敷高（設計堆砂面） ${f2(bed)} m`
+  const roomBelow = !multi && bed > niceScale(Math.max(waterDepthM, exact.highWaterDepthM)).max * 0.14
   const levelPanel: TimePanel = {
     yLabel: `水位 H (m)　池底から${roomBelow ? '' : `　　${bedLabel}`}`, yFmt: f1,
     series: [{ label: 'H', points: pts.map((r) => ({ x: r.t, y: bed + r.depthM })) }],
     levels: [
       { y: waterDepthM, label: `設計水深 ${f2(waterDepthM)} m` },
       { y: bed, label: roomBelow ? bedLabel : '', below: true },
+      ...exact.orifices.filter((o) => o.stage > 1).map((o) => ({ y: o.sillM, label: '' })),
     ],
     marker: { x: routing.maxTimeMin, y: exact.highWaterDepthM, label: `最高水位 ${f2(exact.highWaterDepthM)} m` },
   }
@@ -397,7 +412,7 @@ function timePanels(general: GeneralDesign, exact: ExactResult, waterDepthM: num
     series: [{ label: 'V', points: pts.map((r) => ({ x: r.t, y: r.volumeM3 })) }],
     marker: { x: routing.maxTimeMin, y: vf, label: `Vmax = ${vf.toLocaleString()} m³ (t = ${fi(routing.maxTimeMin)} min)` },
   }
-  return exact.orifice ? { rainPanel, flowPanel, levelPanel, volumePanel } : { rainPanel, flowPanel }
+  return exact.orifices.length > 0 ? { rainPanel, flowPanel, levelPanel, volumePanel } : { rainPanel, flowPanel }
 }
 
 export function ExactCharts({ general, exact, allowableDischargeM3s, waterDepthM }: {
@@ -421,11 +436,64 @@ export function ExactMiniCharts({ general, exact, waterDepthM, width }: {
   return <TimePanels panels={[rainPanel, flowPanel, ...(levelPanel ? [levelPanel] : [])]} width={width} panelHeight={92} xMax={TIME_MAX} xStep={720} xLabel="時刻 t (min)" />
 }
 
+// 円形または複数段のオリフィスの式と、段ごとの放流量
+function StagesBody({ orifices, levelM }: { orifices: PondOrifice[]; levelM: number }) {
+  const has = (shape: PondOrifice['shape']) => orifices.some((o) => o.shape === shape)
+  const multi = orifices.length > 1
+  const flows = orifices.map((o) => stageDischarge(o, levelM))
+  const heads = ['段', '形状', '敷高 (m)', '寸法 (m)', '個数', 'C', '水深 H (m)', 'Qo (m³/s)']
+  const weights = [0.6, 0.7, 1, 1.5, 0.6, 0.6, 1.1, 1.1]
+  const cells = [
+    ...orifices.map((o, i) => [
+      String(o.stage), ORIFICE_SHAPE_LABELS[o.shape], f2(o.sillM), orificeSize(o), String(o.count), f2(o.coeff),
+      f3(Math.max(0, levelM - o.sillM)), f3(flows[i]),
+    ]),
+    ...(multi ? [['計', '', '', '', '', '', '', f3(flows.reduce((s, q) => s + q, 0))]] : []),
+  ]
+  return (
+    <>
+      <Text style={styles.clause}>1) オリフィス放流量</Text>
+      <Lines>
+        <L>H：オリフィスの敷高からの水深{multi ? '（段ごとに求め、全段の放流量を合計する）' : ''}</L>
+        {has('rect') && (
+          <>
+            <L>矩形　H ≤ 1.2d の場合　　Qo = 1.8 ・ b ・ H^1.5</L>
+            <L>　　　H ≥ 1.8d の場合　　Qo = C ・ b ・ d ・ √( 2g ( H - d / 2 ) )</L>
+          </>
+        )}
+        {has('circle') && (
+          <>
+            <L>円形　H ≤ 1.2D の場合　　Qo = 1.5 × 1.8 × ∫ b(z) ・ √( H - z ) dz　（z = 0 ～ H と D の小さい方）</L>
+            <L>　　　　　　　　　　　　　b(z) = 2√( z ( D - z ) )　（敷高から高さ z での円の幅）</L>
+            <L>　　　H ≥ 1.8D の場合　　Qo = C ・ ( π D² / 4 ) ・ √( 2g ( H - D / 2 ) )</L>
+          </>
+        )}
+        <L>上の2つの範囲の間は、両端の値を直線で結ぶ。</L>
+        {has('circle') && <L>円形の H ≤ 1.2D の式は、手引に規定がないため、矩形の式を円の幅に合わせて積分したものである。</L>}
+        <L>最高水位（池底から {f3(levelM)} m）のときの放流量を下表に示す。</L>
+      </Lines>
+      <View style={styles.table}>
+        {[heads, ...cells].map((r, k) => (
+          <View key={k} style={k === cells.length ? styles.rowLast : styles.row}>
+            {r.map((v, i) => (
+              <Text key={i} style={[
+                k === 0 ? (i < 7 ? styles.nHead : styles.nHeadLast) : i < 7 ? styles.nCell : styles.nCellLast,
+                { flex: weights[i] }, k === 0 ? { fontWeight: 'bold' } : {}, i < 2 ? { textAlign: 'center' } : {},
+              ]}>{v}</Text>
+            ))}
+          </View>
+        ))}
+      </View>
+    </>
+  )
+}
+
 // 4.1 放流量計算
 export function ExactDischargeSection({ exact, allowableDischargeM3s, waterDepthM }: {
   exact: ExactResult; allowableDischargeM3s: number; waterDepthM: number
 }) {
-  const { orifice: o, routing } = exact
+  const { orifices, routing } = exact
+  const o = orifices.length === 1 && orifices[0].shape === 'rect' ? orifices[0] : null   // 矩形1段
   const h = routing.maxDepthM
   const ok = routing.maxOutflowM3s <= allowableDischargeM3s + 1e-9
   const depthOk = exact.highWaterDepthM <= waterDepthM + 0.005
@@ -447,9 +515,10 @@ export function ExactDischargeSection({ exact, allowableDischargeM3s, waterDepth
             {h < 1.8 * o.heightM && <L>Qo = {f3(routing.maxOutflowM3s)} (m³/s)</L>}
           </Lines>
         </>
-      ) : <Lines><L>最大流入量が許容放流量以下のため、洪水調節用のオリフィスは計上しない。</L></Lines>}
+      ) : orifices.length > 0 ? <StagesBody orifices={orifices} levelM={exact.highWaterDepthM} />
+        : <Lines><L>最大流入量が許容放流量以下のため、洪水調節用のオリフィスは計上しない。</L></Lines>}
 
-      <Text style={styles.clause}>{o ? '2) ' : '1) '}放流量及び水位の判定</Text>
+      <Text style={styles.clause}>{orifices.length > 0 ? '2) ' : '1) '}放流量及び水位の判定</Text>
       <View style={styles.table}>
         <ItemHeader />
         <ItemRow item="放流量の判定" unit="－" value={ok ? 'OK' : 'NG'}

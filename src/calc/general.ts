@@ -9,12 +9,16 @@ import { calcPeakFlow, calcRainfallIntensity, calcRequiredStorage, MAX_DURATION_
 import { calcSpillway, type SpillwayResult } from './spillway'
 import { calcPoolVolume } from './structure'
 import {
-  hydrograph, passThrough, rearConcentratedRain, routeStorage, sizeSquareOrifice, type RectOrifice, type RoutingResult,
+  hydrograph, passThrough, rearConcentratedRain, routeStorage, type RoutingResult,
 } from './routing'
 import {
   calcInfiltration, defaultInfiltrationInput, infiltrationFlows,
   type InfiltrationInput, type InfiltrationResult, type ZoneFlows,
 } from './infiltration'
+import {
+  MIN_ORIFICE_M, resolveUpperOrifices, sizeLowestOrifice, totalDischarge,
+  type OrificeShape, type PondOrifice, type UpperOrificeInput,
+} from './orifice'
 import { calcGravel, defaultGravelInput, gravelMissing, type GravelInput, type GravelResult } from './gravel'
 import { calcOnsite, defaultOnsiteInput, onsiteMissing, type OnsiteInput, type OnsiteResult } from './onsite'
 
@@ -27,10 +31,13 @@ export interface GeneralInput {
   pondType: DamType
   spillwayWidthM: number
   storageMethod: StorageMethod    // 厳密計算法を標準とする県でのみ有効
-  orificeWidthM: number           // 幅・高さのどちらかが 0 なら、許容放流量から正方形で自動設定
+  orificeShape: OrificeShape      // 1段目（最下段）。敷高は設計堆砂面
+  orificeDiameterM: number        // 円形の内径。0 = 許容放流量から自動設定
+  orificeWidthM: number           // 矩形の幅・高さのどちらかが 0 なら、許容放流量から正方形で自動設定
   orificeHeightM: number
   orificeCount: number
   orificeCoeff: number
+  upperOrifices: UpperOrificeInput[] // 2段目以上
   infiltration: InfiltrationInput // 厳密計算法でのみ見込む
   onsite: OnsiteInput             // 同上
   gravel: GravelInput             // 同上（砕石空隙貯留浸透施設）
@@ -43,8 +50,9 @@ export interface ExactResult {
   concentrationTimeMin: number
   rain: number[]
   flows: number[]                 // 降雨時間ごとの流出量（浸透施設の効果を見込み、オンサイト貯留・砕石空隙貯留の前の値）
-  orifice: RectOrifice | null     // null = 洪水調節が不要
-  autoSized: boolean
+  orifices: PondOrifice[]         // 1段目から順。空 = 洪水調節が不要
+  orificeWarnings: string[]
+  autoSized: boolean              // 1段目の寸法を自動設定した
   routing: RoutingResult
   sedimentDepthM: number          // 池底から堆砂面（オリフィス敷高）まで
   highWaterDepthM: number         // 池底から最高水位まで
@@ -111,7 +119,8 @@ export const ORIFICE_COEFF_DEFAULT = 0.6
 export const defaultGeneralInput = (): GeneralInput => ({
   areas: {}, capRunoff: false, sedimentOption: '', sedimentYears: 0, sedimentAreaHa: 0,
   pondType: 'excavated', spillwayWidthM: 3,
-  storageMethod: 'exact', orificeWidthM: 0, orificeHeightM: 0, orificeCount: 1, orificeCoeff: ORIFICE_COEFF_DEFAULT,
+  storageMethod: 'exact', orificeShape: 'rect', orificeDiameterM: 0, orificeWidthM: 0, orificeHeightM: 0,
+  orificeCount: 1, orificeCoeff: ORIFICE_COEFF_DEFAULT, upperOrifices: [],
   infiltration: defaultInfiltrationInput(),
   onsite: defaultOnsiteInput(),
   gravel: defaultGravelInput(),
@@ -155,20 +164,28 @@ function calcExact(p: {
   const volumeAt = (h: number) => poolVolume(sedimentDepthM + h) - deadM3
   const count = Math.max(1, Math.round(input.orificeCount))
   const coeff = input.orificeCoeff || ORIFICE_COEFF_DEFAULT
-  const manual = input.orificeWidthM > 0 && input.orificeHeightM > 0
+  const circle = input.orificeShape === 'circle'
+  const [widthM, heightM] = circle ? [input.orificeDiameterM, input.orificeDiameterM] : [input.orificeWidthM, input.orificeHeightM]
+  const manual = widthM > 0 && heightM > 0
+  const upper = resolveUpperOrifices(input.upperOrifices, sedimentDepthM, ORIFICE_COEFF_DEFAULT)
+  const lowest = (w: number, h: number): PondOrifice =>
+    ({ stage: 1, shape: input.orificeShape, widthM: w, heightM: h, count, coeff, sillM: sedimentDepthM })
 
   // 調整池の貯留追跡。最大流入量が許容放流量以下なら調節は不要
   const solve = (inflow: number[]) => {
     const peakInflowM3s = Math.max(...inflow)
     if (peakInflowM3s <= p.allowableM3s) {
-      return { peakInflowM3s, orifice: null, autoSized: false, routing: passThrough(rain, tc, inflow) }
+      return { peakInflowM3s, orifices: [], autoSized: false, routing: passThrough(rain, tc, inflow) }
     }
-    const route = (orifice: RectOrifice, untilPeak = false) =>
-      routeStorage({ rain, tc, inflow, volumeAt, orifice, untilPeak })
-    const orifice = manual
-      ? { widthM: input.orificeWidthM, heightM: input.orificeHeightM, count, coeff }
-      : sizeSquareOrifice((o) => route(o, true), p.allowableM3s, count, coeff)
-    return { peakInflowM3s, orifice, autoSized: !manual, routing: route(orifice) }
+    const route = (orifices: PondOrifice[], untilPeak = false) =>
+      routeStorage({ rain, tc, inflow, volumeAt, orifice: (h) => totalDischarge(orifices, sedimentDepthM + h), untilPeak })
+    const autoSize = () => sizeLowestOrifice({
+      allowableM3s: p.allowableM3s, hasUpper: upper.orifices.length > 0,
+      outflowOf: (m, withUpper) => route([lowest(m, m), ...(withUpper ? upper.orifices : [])], true).maxOutflowM3s,
+    })
+    const size = manual ? null : autoSize()
+    const orifices = [size === null ? lowest(widthM, heightM) : lowest(size, size), ...upper.orifices]
+    return { peakInflowM3s, orifices, autoSized: !manual, routing: route(orifices) }
   }
 
   const direct = zoneRunoff(rain, p.direct)
@@ -193,6 +210,14 @@ function calcExact(p: {
     return q
   }
   const pond = solve(pondInflow(true, true))
+  const highWaterDepthM = sedimentDepthM + pond.routing.maxDepthM
+  const orificeWarnings = pond.orifices.length === 0 ? [] : [
+    ...upper.warnings,
+    ...pond.orifices.filter((o) => Math.min(o.widthM, o.heightM) < MIN_ORIFICE_M - 1e-9).map((o) =>
+      `オリフィス${pond.orifices.length > 1 ? `${o.stage}段目` : ''}が標準の最小寸法（5 cm、手引の解説 6-3 を準用）より小さくなっています。閉塞しやすいため、寸法や段数を見直してください。`),
+    ...pond.orifices.filter((o) => o.stage > 1 && highWaterDepthM <= o.sillM).map((o) =>
+      `オリフィス${o.stage}段目の敷高（${o.sillM.toFixed(2)} m）が最高水位（${highWaterDepthM.toFixed(2)} m）以上のため、計画降雨では放流しません。`),
+  ]
 
   const zones = [
     { onsite: false, design: p.direct.infiltration, flows: direct.split },
@@ -203,8 +228,8 @@ function calcExact(p: {
   const withoutGravel = gravelDesign ? solve(pondInflow(true, false)) : pond
   const infiltrationOnly = !gravelDesign ? withoutOnsite : !onsiteDesign ? withoutGravel : solve(pondInflow(false, false))
   return {
-    concentrationTimeMin: tc, rain, flows, directFlows: direct.flows, ...pond,
-    sedimentDepthM, highWaterDepthM: sedimentDepthM + pond.routing.maxDepthM,
+    concentrationTimeMin: tc, rain, flows, directFlows: direct.flows, ...pond, orificeWarnings,
+    sedimentDepthM, highWaterDepthM,
     infiltration: zones.length > 0 ? {
       zones,
       floodStorageWithoutM3: storageOf(solve(hydrograph(rain.map((r) => calcPeakFlow(runoff, r, areaHa)), tc)).routing),
@@ -365,7 +390,8 @@ export function calcGeneral(p: {
     if (exact.highWaterDepthM > p.structure.waterDepthM + 0.005) {
       warnings.push(`最高水位（池底から ${exact.highWaterDepthM.toFixed(2)} m）が設計水深 ${p.structure.waterDepthM.toFixed(2)} m を超えています。③構造設計で池の寸法を見直してください。必要貯留量は池の寸法に応じて再計算されます。`)
     }
-    if (exact.orifice && exact.routing.maxOutflowM3s > p.allowableDischargeM3s + 1e-9) {
+    warnings.push(...exact.orificeWarnings)
+    if (exact.orifices.length > 0 && exact.routing.maxOutflowM3s > p.allowableDischargeM3s + 1e-9) {
       warnings.push('最大放流量が許容放流量を超えています。④放流設備でオリフィスの寸法を見直してください。')
     }
   }

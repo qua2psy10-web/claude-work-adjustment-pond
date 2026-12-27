@@ -88,11 +88,13 @@ export function hydrograph(flows: number[], tc: number): number[] {
 export function routeStorage(p: {
   rain: number[]; tc: number
   inflow: number[]          // 計算間隔ごとの流入量（hydrograph の値）
-  volumeAt: StageVolume; orifice: RectOrifice
+  volumeAt: StageVolume
+  orifice: RectOrifice | ((depthM: number) => number)   // 関数の場合は、水深 → 放流量
   untilPeak?: boolean       // 貯留量が減るだけになったら打ち切る（寸法を探すとき）
   fullDepthM?: number       // 満水の水深。これを超える分は越流させる
 }): RoutingResult {
   const { rain, tc, inflow, volumeAt, orifice, fullDepthM } = p
+  const dischargeAt = typeof orifice === 'function' ? orifice : (h: number) => rectOrificeDischarge(orifice, h)
   const sub = substeps(tc)
   const dtSec = (tc / sub) * 60
   // 越流のある浅い貯留は、側溝内で貯留量がほぼ 0 となり中央差分では振動するため、後退差分で解く
@@ -107,7 +109,7 @@ export function routeStorage(p: {
     const qiNext = inflow[s]
     // 連続式の中央差分: V' + Δt/2・Qo(H') = V + Δt・(Qi の平均) − Δt/2・Qo(H)
     const rhs = Math.max(0, v + dtSec * ((qi + qiNext) / 2 - (1 - theta) * qo))
-    const g = (x: number) => volumeAt(x) + theta * dtSec * rectOrificeDischarge(orifice, x) - rhs
+    const g = (x: number) => volumeAt(x) + theta * dtSec * dischargeAt(x) - rhs
     let lo = 0, hi = Math.max(0.1, h * 1.1)
     while (g(hi) < 0) { lo = hi; hi *= 2 }
     for (let i = 0; i < 40; i++) {
@@ -120,7 +122,7 @@ export function routeStorage(p: {
       h = fullDepthM
       overflow = -g(h) / dtSec
     }
-    v = volumeAt(h); qo = rectOrificeDischarge(orifice, h); qi = qiNext
+    v = volumeAt(h); qo = dischargeAt(h); qi = qiNext
     outflow.push(qo + overflow)
     max.maxOverflowM3s = Math.max(max.maxOverflowM3s, overflow)
     // 側溝内だけを流れる間は貯留量が 0 のままなので、放流量と水深は貯留量と別に判定する

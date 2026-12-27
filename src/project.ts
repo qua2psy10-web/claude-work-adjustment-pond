@@ -1,5 +1,6 @@
 import { defaultForestInput } from './calc/forest'
 import { defaultGeneralInput } from './calc/general'
+import { MAX_UPPER_ORIFICES, ORIFICE_SHAPE_LABELS, newUpperOrifice } from './calc/orifice'
 import { defaultOutletInput } from './calc/outlet'
 import { FACILITY_TYPES, newFacility, type Facility } from './calc/infiltration'
 import { DAM_TYPE_LABELS, FOREST_RETURN_PERIODS, PERMEABILITY_LABELS } from './standards/forest'
@@ -58,6 +59,8 @@ const CHOICES: Record<string, readonly string[]> = {
   'forestInput.damType': Object.keys(DAM_TYPE_LABELS),
   'generalInput.pondType': Object.keys(DAM_TYPE_LABELS),
   'generalInput.storageMethod': ['exact', 'simplified'],
+  'generalInput.orificeShape': Object.keys(ORIFICE_SHAPE_LABELS),
+  'generalInput.upperOrifices[].shape': Object.keys(ORIFICE_SHAPE_LABELS),
   'structureInput.shape': ['rectangular', 'trapezoidal'],
   'structureInput.lining': ['concrete', 'stone', 'block', 'grass'],
   'dischargeInput.type': ['orifice', 'weir', 'both'],
@@ -102,6 +105,11 @@ function conform(base: unknown, data: unknown, path: string, invalid: string[], 
       }
       return [conform(newFacility(d.type as Facility['type']), d, `${path}[]`, invalid, missing) as Facility]
     })
+  }
+  if (path === 'generalInput.upperOrifices') {
+    if (!Array.isArray(data)) return reject()
+    if (data.length > MAX_UPPER_ORIFICES) invalid.push(path)
+    return data.slice(0, MAX_UPPER_ORIFICES).map((d) => conform(newUpperOrifice(), d, `${path}[]`, invalid, missing))
   }
   if (!isObject(base) || !isObject(data)) return reject()
 

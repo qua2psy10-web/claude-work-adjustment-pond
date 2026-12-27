@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { autosave, defaultState, loadAutosave, parseProject, projectFileName, serializeProject } from './project'
 import { newFacility } from './calc/infiltration'
+import { newUpperOrifice } from './calc/orifice'
 import type { AppState } from './types'
 
 function sample(): AppState {
@@ -45,7 +46,25 @@ describe('案件ファイル', () => {
     expect(project!.invalid).toEqual([])
   })
 
+  it('オリフィスの形状と段を復元し、項目のない以前のファイルは矩形1段として読む', () => {
+    const upper = { ...newUpperOrifice(), shape: 'circle' as const, sillM: 1.5, diameterM: 0.2 }
+    const saved = edited((f) => { Object.assign(f.input.generalInput, { orificeShape: 'circle', orificeDiameterM: 0.3, upperOrifices: [upper] }) })
+    expect(saved.project!.state.generalInput).toMatchObject({ orificeShape: 'circle', orificeDiameterM: 0.3, upperOrifices: [upper] })
+    expect([saved.project!.invalid, saved.project!.missing]).toEqual([[], []])
+    const old = edited((f) => {
+      const g = f.input.generalInput
+      delete g.orificeShape; delete g.orificeDiameterM; delete g.upperOrifices
+      g.orificeWidthM = 0.2; g.orificeHeightM = 0.25
+    })
+    expect(old.project!.state.generalInput).toMatchObject({ orificeShape: 'rect', orificeWidthM: 0.2, orificeHeightM: 0.25, upperOrifices: [] })
+    expect(old.project!.invalid).toEqual([])
+  })
+
   it.each<[string, (i: any) => void, string]>([
+    ['知らないオリフィスの形状', (i) => { i.generalInput.orificeShape = 'star' }, '流域・調整池の条件'],
+    ['知らない2段目の形状', (i) => { i.generalInput.upperOrifices = [{ ...newUpperOrifice(), shape: 'star' }] }, '流域・調整池の条件'],
+    ['壊れた2段目', (i) => { i.generalInput.upperOrifices = [null] }, '流域・調整池の条件'],
+    ['多すぎる段', (i) => { i.generalInput.upperOrifices = Array(9).fill(newUpperOrifice()) }, '流域・調整池の条件'],
     ['負の面積', (i) => { i.generalInput.areas.impervious = -1 }, '流域・調整池の条件'],
     ['知らない区分', (i) => { i.generalInput.areas.foo = 1 }, '流域・調整池の条件'],
     ['文字の数値', (i) => { i.structureInput.waterDepthM = '3' }, '構造設計'],

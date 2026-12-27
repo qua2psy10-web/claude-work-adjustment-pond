@@ -81,7 +81,7 @@ describe('calcGeneral 千葉県の厳密計算法', () => {
 
   it('オリフィスを大きくすると放流量超過を警告し、小さくすると必要貯留量が増える', () => {
     const auto = run('chiba', 'chiba', { areas }, { qa: 0.05 }).result!
-    const d = auto.exact!.orifice!.widthM
+    const d = auto.exact!.orifices[0].widthM
     const big = run('chiba', 'chiba', { areas, orificeWidthM: d + 0.03, orificeHeightM: d + 0.03 }, { qa: 0.05 }).result!
     const small = run('chiba', 'chiba', { areas, orificeWidthM: d - 0.03, orificeHeightM: d - 0.03 }, { qa: 0.05 }).result!
     expect(big.warnings.join()).toContain('最大放流量が許容放流量を超えています')
@@ -102,7 +102,7 @@ describe('calcGeneral 千葉県の厳密計算法', () => {
   it('流入量が許容放流量以下なら調節不要とし、許容放流量や池の寸法がなければエラーを返す', () => {
     const r = run('chiba', 'chiba', { areas }, { qa: 5 }).result!
     expect(r.floodStorageM3).toBe(0)
-    expect(r.exact!.orifice).toBeNull()
+    expect(r.exact!.orifices).toEqual([])
     expect(run('chiba', 'chiba', { areas }, { qa: 0 }).errors.join()).toContain('許容放流量')
     expect(run('chiba', 'chiba', { areas }, { structure: { ...pond, bottomWidthM: 0 } }).errors.join()).toContain('池の寸法')
   })
@@ -151,7 +151,7 @@ describe('calcGeneral 千葉県の厳密計算法', () => {
     const r = run('chiba', 'chiba', {
       areas, onsite: { ...defaultOnsiteInput(), enabled: true, catchment: areas, storageAreaM2: 15000 },
     }, { qa: 0.05 }).result!
-    expect(r.exact!.orifice).toBeNull()
+    expect(r.exact!.orifices).toEqual([])
     expect(r.floodStorageM3).toBe(0)
   })
 

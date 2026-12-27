@@ -253,8 +253,8 @@ export function TimePanels({ panels, width = 470, panelHeight, xMax, xStep, xLab
               <Line key={`x${x}`} x1={sx(x)} y1={top} x2={sx(x)} y2={top + ph} stroke="#000" strokeWidth={x === 0 ? 0.8 : 0.3} strokeDasharray={x === 0 ? undefined : '1.5,2'} />
             ))}
             <SvgText x={4} y={top - 6} textAnchor="start" style={LABEL_FONT}>{p.yLabel}</SvgText>
-            {(p.levels ?? []).map((l) => (
-              <G key={`v${l.y}`}>
+            {(p.levels ?? []).map((l, i) => (
+              <G key={`v${i}`}>
                 <Line x1={mL} y1={sy(l.y)} x2={mL + pw} y2={sy(l.y)} stroke="#000" strokeWidth={0.7} strokeDasharray="6,2,1,2" />
                 {l.label !== '' && <LabelOnWhite x={mL + 6} y={sy(l.y) + (l.below ? 9 : -3)}>{l.label}</LabelOnWhite>}
               </G>

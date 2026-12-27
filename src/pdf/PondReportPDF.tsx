@@ -16,7 +16,8 @@ import { XYChart, PondSection } from './charts'
 import { StageCurvePage, SummaryPage, stageLevels } from './SummarySections'
 import { ForestBasinPage, ForestSpillwaySection } from './ForestSections'
 import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
-import { ExactCharts, ExactMiniCharts, ExactDischargeSection, ExactStorageBody, GravelPage, InfiltrationPage, OnsitePage, AppendixPages, appendixTables, gravelSection, onsiteSection, orificeLabel } from './ExactSections'
+import { orificeSize } from '../calc/orifice'
+import { ExactCharts, ExactMiniCharts, ExactDischargeSection, ExactStorageBody, GravelPage, InfiltrationPage, OnsitePage, AppendixPages, appendixTables, gravelSection, onsiteSection, orificeRows, orificeTypeLabel } from './ExactSections'
 
 // Noto Sans JP（publicディレクトリにバンドル）で日本語フォントを登録
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
@@ -208,14 +209,14 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
 
   const shapeLabel = structureInput.shape === 'rectangular' ? '矩形' : '台形'
   const dischargeTypeLabel =
-    exact ? (exact.orifice ? 'オリフィス（矩形）' : '－')
+    exact ? orificeTypeLabel(exact)
     : dischargeInput.type === 'orifice' ? 'オリフィス'
     : dischargeInput.type === 'weir' ? '越流堰'
     : 'オリフィス＋越流堰'
   const hasOrifice = !exact && (dischargeInput.type === 'orifice' || dischargeInput.type === 'both')
   const hasWeir = !exact && (dischargeInput.type === 'weir' || dischargeInput.type === 'both')
   // 両方の放流設備や放流管を計算すると 4章が長くなるため、4.2 以降を次のページに分ける
-  const split = design && ((hasOrifice && hasWeir) || (outlet && !exact)) ? 1 : 0
+  const split = design && ((hasOrifice && hasWeir) || (outlet && !exact) || (outlet && exact && exact.orifices.length > 1)) ? 1 : 0
   const appendix = general && exact ? appendixTables(general, exact, 9 + extra + split) : []
   const refOf = (key: string) => appendix.find((t) => t.key === key)?.ref ?? ''
   const spillwaySection = forest
@@ -688,7 +689,11 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
               : ''}
           />
           <ItemRow item="放流施設形式" unit="－" value={dischargeTypeLabel} />
-          {exact && <ItemRow item="オリフィス寸法 / 個数" unit="m / 個" value={orificeLabel(exact)} />}
+          {exact?.orifices.length === 0 && <ItemRow item="オリフィス寸法 / 個数" unit="m / 個" value="－" />}
+          {exact?.orifices.slice(0, 1).map((o) => (
+            <ItemRow key={o.stage} item="オリフィス寸法 / 個数" unit="m / 個" value={`${orificeSize(o)} / ${o.count}`}
+              note={exact.orifices.length > 1 ? `最下段（全${exact.orifices.length}段は 4.1）` : ''} />
+          ))}
           {hasOrifice && <ItemRow item="オリフィス孔径 / 個数" unit="m / 個" value={`${f3(dischargeInput.orificeDiameterM)} / ${dischargeInput.orificeCount}`} />}
           {hasWeir && <ItemRow item="越流長 Lw" unit="m" value={f2(dischargeInput.weirLengthM)} />}
           <ItemRow item={exact ? '最大放流量 Q' : '合計放流量 Q'} unit="m³/s" value={dischargeResult ? f3(dischargeResult.totalDischargeM3s) : '－'} />
@@ -714,7 +719,10 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           ['許容放流量 Qa', `${f3(basic.allowableDischargeM3s)} m³/s`],
           ['池の形状', `${shapeLabel}　B ${f2(structureInput.bottomWidthM)} × L ${f2(structureInput.poolLengthM)} m${structureInput.shape === 'rectangular' ? '' : `　1:${structureInput.slopeRatio}`}`],
           ['設計水深 / 余裕高', `${f2(structureInput.waterDepthM)} m / ${f2(structureInput.freeboardM)} m`],
-          ['放流施設', exact?.orifice ? `オリフィス ${f3(exact.orifice.widthM)} × ${f3(exact.orifice.heightM)}（${exact.orifice.count}個）` : dischargeTypeLabel],
+          ...(exact && exact.orifices.length > 0
+            ? orificeRows(exact, '放流施設').map(({ orifice: o, item, sill }): [string, string] =>
+                [item, `${sill ? '' : 'オリフィス '}${orificeSize(o)}（${o.count}個）${sill && `　${sill}`}`])
+            : [['放流施設', dischargeTypeLabel] as [string, string]]),
         ]}
         results={[
           ['最大流入量', exact ? `${f3(exact.peakInflowM3s)} m³/s` : hydrologyResult ? `${f3(hydrologyResult.peakFlowM3s)} m³/s` : '－'],
@@ -728,7 +736,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         ]}
         checks={[
           ['貯留容量', structureResult ? (structureResult.isCapacityOk ? 'OK' : 'NG') : '－'],
-          ...(exact?.orifice ? [['最高水位', exact.highWaterDepthM <= structureInput.waterDepthM + 0.005 ? 'OK' : 'NG'] as [string, string]] : []),
+          ...(exact && exact.orifices.length > 0 ? [['最高水位', exact.highWaterDepthM <= structureInput.waterDepthM + 0.005 ? 'OK' : 'NG'] as [string, string]] : []),
           ['放流量', dischargeResult ? (dischargeResult.isDischargeOk ? 'OK' : 'NG') : '－'],
           ...(fr ? [['天端高', structureInput.freeboardM >= fr.requiredFreeboardM - 1e-9 ? 'OK' : 'NG'] as [string, string]] : []),
           ...(general ? [
