@@ -27,6 +27,28 @@ describe('林地開発許可基準モード', () => {
     expect(screen.getAllByText('0.959 m³/s').length).toBeGreaterThan(0)
   })
 
+  it('下流の地点を追加すると、n 年確率の許容放流量と放流量を判定する', () => {
+    render(<App />)
+    change(screen.getByLabelText('適用基準'), 'forest')
+    change(screen.getByLabelText('開発前 林地 面積'), '4')
+    change(screen.getByLabelText('開発中 裸地 面積'), '4')
+    change(screen.getByLabelText('開発後 草地 面積'), '4')
+    fireEvent.click(screen.getByText('＋ 下流の地点を追加'))
+    expect(screen.getByText(/地点1: 集水面積.*未入力/)).toBeTruthy()
+    change(screen.getByLabelText('地点1 集水面積 (ha)'), '60')
+    change(screen.getByLabelText('地点1 開発前流出係数'), '0.5')
+    change(screen.getByLabelText('地点1 洪水到達時間 (分)'), '30')
+    change(screen.getByLabelText('地点1 流下能力 (m³/s)'), '7')
+    // 水戸、到達時間30分、a × f0 = 2: 1/30 は 1402/(30^(2/3)+3.48) = 106.7 → 0.593、1/10 は 1765/(30^0.75+8.22) = 83.9 → 0.466
+    expect(screen.getByText('0.593 m³/s')).toBeTruthy()
+    expect(screen.getByText('0.466 m³/s')).toBeTruthy()
+    expect(screen.getByText('選定（影響を最も強く受ける地点）')).toBeTruthy()
+
+    fireEvent.click(screen.getByText(/④ 放流設備/))
+    expect(screen.getByText('確率年ごとの判定（水害の防止）')).toBeTruthy()
+    expect(screen.getByText('1/10')).toBeTruthy()
+  })
+
   it('都道府県を変えると降雨強度式の地域も切り替わる', () => {
     render(<App />)
     change(screen.getByLabelText('適用基準'), 'forest')

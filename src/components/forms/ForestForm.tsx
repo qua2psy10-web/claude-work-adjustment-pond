@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { NumberInput } from '../NumberInput'
+import { FloodPointsForm } from './FloodPointsForm'
 import {
   COVERS, COVER_LABELS, DAM_TYPE_LABELS, FOREST_RUNOFF, FOREST_STANDARDS, PERMEABILITY_LABELS, SEDIMENT_RATES,
   type DamType, type ForestCover, type Permeability,
@@ -11,6 +12,8 @@ import {
 interface Props {
   value: ForestInput
   prefecture: string
+  returnPeriodYears: number
+  availableReturnPeriods: number[]
   result: ForestResult | null
   errors: string[]
   onChange: (v: ForestInput) => void
@@ -36,7 +39,7 @@ function Num({ value, step, onChange }: { value: number; step: number; onChange:
   )
 }
 
-export function ForestForm({ value, prefecture, result, errors, onChange }: Props) {
+export function ForestForm({ value, prefecture, returnPeriodYears, availableReturnPeriods, result, errors, onChange }: Props) {
   const standard = FOREST_STANDARDS[prefecture]
   const set = <K extends keyof ForestInput>(key: K, v: ForestInput[K]) => onChange({ ...value, [key]: v })
   const setCell = (kind: 'areas' | 'coefficients', p: ForestPhase, k: ForestCover, n: number) =>
@@ -45,6 +48,8 @@ export function ForestForm({ value, prefecture, result, errors, onChange }: Prop
     const r = FOREST_RUNOFF[k][value.permeability]
     return r ? (r[0] === r[1] ? r[0].toFixed(1) : `${r[0].toFixed(1)}～${r[1].toFixed(1)}`) : '－'
   }
+
+  const extra = result?.flood?.conditions.slice(1) ?? []
 
   return (
     <div className="space-y-6 border-t border-gray-200 pt-6">
@@ -111,7 +116,7 @@ export function ForestForm({ value, prefecture, result, errors, onChange }: Prop
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-        <Field label="下流地点の流下能力 (m³/s)" note="流下能力が不足する地点がある場合のみ">
+        <Field label="下流地点の流下能力 (m³/s)" note={`1/${returnPeriodYears} 年確率の放流量を流下能力まで絞る場合のみ。n 年確率でも判定する場合は、下の「水害の防止」に入力`}>
           <Num value={value.downstreamCapacityM3s} step={0.01} onChange={(n) => set('downstreamCapacityM3s', n)} />
         </Field>
         <Field label="下流地点の集水面積 (ha)">
@@ -146,6 +151,11 @@ export function ForestForm({ value, prefecture, result, errors, onChange }: Prop
         )}
       </div>
 
+      <FloodPointsForm
+        value={value.floodPoints} prefecture={prefecture} planYears={returnPeriodYears} available={availableReturnPeriods}
+        result={result?.flood ?? null} onChange={(floodPoints) => set('floodPoints', floodPoints)}
+      />
+
       {errors.length > 0 && (
         <ul className="text-sm text-red-700 bg-red-50 rounded p-3 space-y-1">
           {errors.map((e) => <li key={e}>{e}</li>)}
@@ -154,6 +164,9 @@ export function ForestForm({ value, prefecture, result, errors, onChange }: Prop
       {result && (
         <div className="text-sm bg-blue-50 rounded p-4 space-y-1">
           <div>許容放流量 Qa: <strong>{result.allowableDischargeM3s.toFixed(3)} m³/s</strong>（{result.allowableBasis}による）</div>
+          {extra.map((c) => (
+            <div key={c.returnPeriodYears}>1/{c.returnPeriodYears} 年確率の許容放流量: <strong>{c.allowableM3s.toFixed(3)} m³/s</strong>（{c.basis}による）</div>
+          ))}
           <div>洪水調節容量: <strong>{result.floodStorageM3.toLocaleString()} m³</strong> ＋ 堆砂量: <strong>{result.sedimentM3.toLocaleString()} m³</strong> ＝ 必要貯留量: <strong>{result.requiredStorageM3.toLocaleString()} m³</strong></div>
           {result.spillway && <div>余水吐の設計流量: <strong>{result.spillway.dischargeM3s.toFixed(3)} m³/s</strong>（越流水深 {result.spillway.headM.toFixed(2)} m）</div>}
         </div>

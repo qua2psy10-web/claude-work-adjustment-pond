@@ -55,6 +55,12 @@ export const FOREST_RUNOFF: Record<ForestCover, Record<Permeability, [number, nu
   impervious: { low: [1.0, 1.0], mid: [0.9, 1.0], high: [0.9, 0.9] },
 }
 
+// 水害の防止で調べた地点の扱い
+export const FLOOD_STATUS_LABELS = {
+  selected: '選定（影響を最も強く受ける地点）', weaker: '選定（流下能力が著しく小さい地点）', required: '選定（管理者の判断）',
+  other: '選定しない', capable: '対象外（流下できる）', minor: '対象外（増加率 1% 未満）',
+}
+
 // 開発行為に係る区域1haあたり年間堆砂量 (m³/ha/年)
 export const SEDIMENT_RATES = [
   { value: 200, label: '200（目立った表面侵食のおそれなし）' },
