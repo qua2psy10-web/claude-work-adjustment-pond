@@ -16,7 +16,7 @@ import { XYChart, PondSection } from './charts'
 import { StageCurvePage, SummaryPage, stageLevels } from './SummarySections'
 import { ForestBasinPage, ForestSpillwaySection } from './ForestSections'
 import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
-import { ExactCharts, ExactMiniCharts, ExactDischargeSection, ExactStorageBody, ExactTablePages, GravelPage, InfiltrationPage, OnsitePage, appendixNo, gravelSection, onsiteSection, tableOffset, orificeLabel } from './ExactSections'
+import { ExactCharts, ExactMiniCharts, ExactDischargeSection, ExactStorageBody, GravelPage, InfiltrationPage, OnsitePage, AppendixPages, appendixTables, gravelSection, onsiteSection, orificeLabel } from './ExactSections'
 
 // Noto Sans JP（publicディレクトリにバンドル）で日本語フォントを登録
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
@@ -216,6 +216,8 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const hasWeir = !exact && (dischargeInput.type === 'weir' || dischargeInput.type === 'both')
   // 両方の放流設備や放流管を計算すると 4章が長くなるため、4.2 以降を次のページに分ける
   const split = design && ((hasOrifice && hasWeir) || (outlet && !exact)) ? 1 : 0
+  const appendix = general && exact ? appendixTables(general, exact, 9 + extra + split) : []
+  const refOf = (key: string) => appendix.find((t) => t.key === key)?.ref ?? ''
   const spillwaySection = forest
     ? <ForestSpillwaySection forest={forest} freeboardM={structureInput.freeboardM} />
     : general ? <GeneralStructureSection general={general} /> : null
@@ -259,9 +261,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <View style={styles.tocRow}><Text style={styles.tocChapter}>5章 総括表</Text><Text style={styles.tocPage}>{7 + extra + split}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>5.1 設計値の一覧</Text><Text style={styles.tocPage}>{7 + extra + split}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>5.2 計算結果のまとめ</Text><Text style={styles.tocPage}>{8 + extra + split}</Text></View>
-        {exact && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表 貯留追跡計算結果</Text><Text style={styles.tocPage}>{9 + extra + split}</Text></View>}
-        {exact && onsite && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表2 オンサイト貯留施設の貯留追跡計算結果</Text><Text style={styles.tocPage}>{9 + extra + split + tableOffset(exact, 'onsite')}</Text></View>}
-        {exact && gravel && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表{appendixNo(exact, 'gravel')} 砕石空隙貯留浸透施設の貯留追跡計算結果</Text><Text style={styles.tocPage}>{9 + extra + split + tableOffset(exact, 'gravel')}</Text></View>}
+        {appendix.map((t) => <View key={t.key} style={styles.tocRow}><Text style={styles.tocChapter}>{t.title}</Text><Text style={styles.tocPage}>{t.page}</Text></View>)}
       </Page>
 
       {/* ============ 1章 設計条件 ============ */}
@@ -297,10 +297,10 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
       )}
       {general && exact && infiltration && <InfiltrationPage general={general} exact={exact} pageNo={3} />}
       {general && exact && onsite && (
-        <OnsitePage general={general} exact={exact} pageNo={onsiteSection(exact) + 1} appendixPage={9 + extra + split + tableOffset(exact, 'onsite')} />
+        <OnsitePage general={general} exact={exact} pageNo={onsiteSection(exact) + 1} appendixRef={refOf('onsite')} />
       )}
       {general && exact && gravel && (
-        <GravelPage general={general} exact={exact} pageNo={gravelSection(exact) + 1} appendixPage={9 + extra + split + tableOffset(exact, 'gravel')} />
+        <GravelPage general={general} exact={exact} pageNo={gravelSection(exact) + 1} appendixRef={refOf('gravel')} />
       )}
       <Page size="A4" style={styles.page}>
         <PageChrome pageNo={2 + extra} />
@@ -344,7 +344,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
 
         {general && exact ? (
           <ExactStorageBody general={general} exact={exact}
-            allowableDischargeM3s={basic.allowableDischargeM3s} appendixPage={9 + extra + split} />
+            allowableDischargeM3s={basic.allowableDischargeM3s} rainRef={refOf('rain')} appendixRef={refOf('pond')} />
         ) : (
           <>
             <Text style={styles.clause}>3) 必要調節容量</Text>
@@ -744,7 +744,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
               series={[{ label: 'V(t)', points: curveRows.map(({ t, v }) => ({ x: t, y: v })) }]} legendPos="tl" />
           ) : null}
       />
-      {exact && <ExactTablePages exact={exact} firstPage={9 + extra + split} />}
+      <AppendixPages tables={appendix} />
     </Document>
   )
 }

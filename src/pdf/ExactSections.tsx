@@ -1,7 +1,8 @@
 import { Page, Text, View } from '@react-pdf/renderer'
 import type { ReactNode } from 'react'
 import type { ExactResult, GeneralDesign } from '../calc/general'
-import type { RoutingRow } from '../calc/routing'
+import { rainfallSteps, type RoutingRow } from '../calc/routing'
+import { calcPeakFlow } from '../calc/hydrology'
 import { ItemHeader, ItemRow, PageChrome, styles } from './PondReportPDF'
 import { TimePanels, XYChart, type TimePanel } from './charts'
 import { niceScale } from './chartLayout'
@@ -27,8 +28,8 @@ export const onsiteSection = (exact: ExactResult) => (exact.infiltration ? 3 : 2
 export const gravelSection = (exact: ExactResult) => onsiteSection(exact) + (exact.onsite ? 1 : 0)
 
 // 必要調節容量（貯留追跡計算）の計算条件と結果
-export function ExactStorageBody({ general, exact, allowableDischargeM3s, appendixPage }: {
-  general: GeneralDesign; exact: ExactResult; allowableDischargeM3s: number; appendixPage: number
+export function ExactStorageBody({ general, exact, allowableDischargeM3s, rainRef, appendixRef }: {
+  general: GeneralDesign; exact: ExactResult; allowableDischargeM3s: number; rainRef: string; appendixRef: string
 }) {
   const { result: r } = general
   const { routing, rain, concentrationTimeMin: tc } = exact
@@ -43,7 +44,7 @@ export function ExactStorageBody({ general, exact, allowableDischargeM3s, append
       <Lines>
         <L>降雨継続時間を 24 時間とし、洪水到達時間 tc = {f1(tc)} (min) ごとの降雨強度を小さい順に並べ、最後に最大値を置く。</L>
         <L>rk = k × r(k ・ tc) - ( k - 1 ) × r(( k - 1 ) ・ tc)　（k = 1 ～ {rain.length}）</L>
-        <L>最大降雨強度 = {f2(rain[rain.length - 1])} (mm/hr)　　総雨量 = {f1(total)} (mm)</L>
+        <L>最大降雨強度 = {f2(rain[rain.length - 1])} (mm/hr)　　総雨量 = {f1(total)} (mm)　　計算過程は{rainRef}に示す。</L>
       </Lines>
 
       <Text style={styles.clause}>4) 流入ハイドログラフ（合理式連続モデル）</Text>
@@ -59,7 +60,7 @@ export function ExactStorageBody({ general, exact, allowableDischargeM3s, append
         <L>dV / dt = Qi - Qo　（流入量と放流量の差を、中央差分により 1 分以下の間隔で計算する）</L>
         <L>V(H) は 3.1 の池形状から求める。設計堆砂量 Vs = {fi(r.sedimentM3)} (m³) が池底にたまるものとし、</L>
         <L>その上面（池底から {f2(exact.sedimentDepthM)} m）をオリフィスの敷高とする。</L>
-        <L>放流量 Qo(H) は 4.1 による。計算過程は付表（{appendixPage} ページ）に示す。</L>
+        <L>放流量 Qo(H) は 4.1 による。計算過程は{appendixRef}に示す。</L>
       </Lines>
       {!exact.orifice && <Lines><L>最大流入量が許容放流量以下のため、洪水調節は不要である。</L></Lines>}
 
@@ -219,8 +220,8 @@ function EffectTable({ name, rows }: { name: string; rows: string[][] }) {
 }
 
 // オンサイト貯留施設（施設の条件・貯留追跡計算の結果・調整池への効果）
-export function OnsitePage({ general, exact, pageNo, appendixPage }: {
-  general: GeneralDesign; exact: ExactResult; pageNo: number; appendixPage: number
+export function OnsitePage({ general, exact, pageNo, appendixRef }: {
+  general: GeneralDesign; exact: ExactResult; pageNo: number; appendixRef: string
 }) {
   if (!exact.onsite) return null
   const { design: o, peakInflowWithoutM3s, floodStorageWithoutM3: without } = exact.onsite
@@ -249,7 +250,7 @@ export function OnsitePage({ general, exact, pageNo, appendixPage }: {
       <Lines>
         <L>dV / dt = Qi - Qo　　V(H) = S ・ ( H - hg )　（H: 側溝の底からの水深。H ≤ hg のとき V = 0）</L>
         <L>Qo(H) は調整池のオリフィスと同じ式による（C = {f2(o.orifice.coeff)}）。側溝にたまる量は見込まない。</L>
-        <L>満水後は、あふれた分を放流量に加えて調整池に流入させる。計算過程は付表（{appendixPage} ページ）に示す。</L>
+        <L>満水後は、あふれた分を放流量に加えて調整池に流入させる。計算過程は{appendixRef}に示す。</L>
       </Lines>
       <View style={styles.table}>
         <ItemHeader />
@@ -283,8 +284,8 @@ export function OnsitePage({ general, exact, pageNo, appendixPage }: {
 }
 
 // 砕石空隙貯留浸透施設（単位設計浸透量・設計貯留量・貯留追跡計算・調整池への効果）
-export function GravelPage({ general, exact, pageNo, appendixPage }: {
-  general: GeneralDesign; exact: ExactResult; pageNo: number; appendixPage: number
+export function GravelPage({ general, exact, pageNo, appendixRef }: {
+  general: GeneralDesign; exact: ExactResult; pageNo: number; appendixRef: string
 }) {
   if (!exact.gravel) return null
   const { design: g, peakInflowWithoutM3s, floodStorageWithoutM3: without } = exact.gravel
@@ -320,12 +321,12 @@ export function GravelPage({ general, exact, pageNo, appendixPage }: {
         {g.orifice ? (
           <>
             <L>dV / dt = ( Qi - Q ) - Qo　（Qi ≤ Q のとき流入なし）。Qo(H) は調整池のオリフィスと同じ式による（C = {f2(g.orifice.coeff)}）。</L>
-            <L>満杯後は、あふれた分を放流量に加えて調整池に流入させる。計算過程は付表（{appendixPage} ページ）に示す。</L>
+            <L>満杯後は、あふれた分を放流量に加えて調整池に流入させる。計算過程は{appendixRef}に示す。</L>
           </>
         ) : (
           <>
             <L>満杯になるまで　dV / dt = Qi - Q(H)、Qo = 0　　　満杯後　Qo = Qi - Q</L>
-            <L>満杯後の流出量は調整池に流入させる。計算過程は付表（{appendixPage} ページ）に示す。</L>
+            <L>満杯後の流出量は調整池に流入させる。計算過程は{appendixRef}に示す。</L>
           </>
         )}
       </Lines>
@@ -460,90 +461,124 @@ export function ExactDischargeSection({ exact, allowableDischargeM3s, waterDepth
   )
 }
 
-const ROWS_PER_COLUMN = 46
+// ============ 付表 ============
+type TableKey = 'rain' | 'pond' | 'onsite' | 'gravel'
 
 interface TableSource {
-  title: string
-  rows: RoutingRow[]
-  extra: { head: string; values: number[] }[]     // 降雨時間ごとの流量（流入の内訳）
+  key: TableKey
+  name: string
+  notes?: string[]
+  heads: string[]
+  weights?: number[]            // 列幅の比（省略時は等幅）
+  rows: string[][]
+  rowsPerColumn: number
 }
 
-// 付表の内容。流入が終わる時刻までの値を載せる
-function tableSources(exact: ExactResult): TableSource[] {
+export interface AppendixTable extends TableSource {
+  no: number
+  title: string
+  page: number                  // 始まるページ
+  ref: string                   // 本文から参照するときの表記
+}
+
+// 計画降雨と流出量を求める途中の表（強い順）
+function rainTable({ result: r }: GeneralDesign, exact: ExactResult): TableSource {
+  const { rain, flows, concentrationTimeMin: tc, infiltration, onsite, gravel } = exact
+  const storage = [onsite && 'オンサイト貯留施設', gravel && '砕石空隙貯留浸透施設'].filter(Boolean).join('・')
+  return {
+    key: 'rain', name: '降雨強度及び流出量計算表', rowsPerColumn: 43,
+    notes: [
+      `rk = k ・ r(t) - ( k - 1 ) ・ r( t - tc )　　Q = 1/360 ・ f ・ rk ・ A　　（tc = ${f1(tc)} min、f = ${f3(r.runoff)}、A = ${f3(r.basinAreaHa)} ha）`,
+      `強い順に示す。後方集中型では k = 1 の降雨を最後に置く。「時刻」は、その降雨が終わる時刻である。`,
+      ...(infiltration || storage ? [
+        [infiltration && "Q' は浸透施設の効果を見込んだ流出量。", storage && `${storage}の効果は含まない。`].filter(Boolean).join(''),
+      ] : []),
+    ],
+    heads: ['k', 't = k・tc\n(min)', 'r(t)\n(mm/hr)', 'k ・ r(t)\n(mm/hr)', 'rk\n(mm/hr)', 'Q\n(m³/s)', ...(infiltration ? ["Q'\n(m³/s)"] : []), '時刻\n(min)'],
+    weights: [0.6, 1, 1, 1.25, 1, 0.9, ...(infiltration ? [0.9] : []), 0.9],
+    rows: rainfallSteps(rain, tc).map((s) => [
+      String(s.k), fi(s.t), f2(s.meanMmhr), f2(s.cumulative), f2(s.stepMmhr),
+      f3(calcPeakFlow(r.runoff, s.stepMmhr, r.basinAreaHa)),
+      ...(infiltration ? [f3(flows[rain.length - s.k])] : []),
+      fi(s.endMin),
+    ]),
+  }
+}
+
+// 貯留追跡計算の数値表。extra は降雨時間ごとの流量（流入の内訳）
+function routingTable(key: TableKey, name: string, rows: RoutingRow[], extra: { head: string; values: number[] }[]): TableSource {
+  return {
+    key, name, rowsPerColumn: 46,
+    heads: [
+      '時刻 t\n(min)', '降雨 r\n(mm/hr)', ...extra.map((e) => `${e.head}\n(m³/s)`),
+      '流入 Qi\n(m³/s)', '放流 Qo\n(m³/s)', '水深 H\n(m)', '貯留量 V\n(m³)',
+    ],
+    rows: rows.map((r, i) => [
+      fi(r.t), f2(r.rainMmhr), ...extra.map((e) => f3(e.values[i] ?? 0)),
+      f3(r.inflowM3s), f3(r.outflowM3s), f3(r.depthM), f1(r.volumeM3),
+    ]),
+  }
+}
+
+// 付表の一覧。貯留追跡計算は、流入が終わる時刻までの値を載せる
+export function appendixTables(general: GeneralDesign, exact: ExactResult, firstPage: number): AppendixTable[] {
   const n = exact.rain.length + 1
-  const split = (onsite: boolean) => {
-    const z = exact.infiltration?.zones.find((x) => x.onsite === onsite)
+  const { onsite, gravel } = exact
+  const split = (useOnsite: boolean) => {
+    const z = exact.infiltration?.zones.find((x) => x.onsite === useOnsite)
     return z ? [{ head: '処理 Q1', values: z.flows.treated }, { head: '無処理Q2', values: z.flows.untreated }] : []
   }
-  const pond = { title: '付表 貯留追跡計算結果', rows: exact.routing.rows.slice(1, n + 1), extra: split(false) }
-  const { onsite, gravel } = exact
-  if (!onsite && !gravel) return [pond]
   const onsiteRows = onsite?.design.routing.rows.slice(1, n + 1) ?? []
   const gravelRows = gravel?.design.routing.rows.slice(1, n + 1) ?? []
   const outflowOf = (rows: RoutingRow[]) => rows.map((r) => r.outflowM3s)
-  return [
-    { ...pond, extra: [
+  const sources = [
+    rainTable(general, exact),
+    routingTable('pond', '貯留追跡計算結果', exact.routing.rows.slice(1, n + 1), onsite || gravel ? [
       { head: '直接流入', values: exact.directFlows },
       ...(onsite ? [{ head: 'ｵﾝｻｲﾄ', values: outflowOf(onsiteRows) }] : []),
       ...(gravel ? [{ head: '砕石', values: outflowOf(gravelRows) }] : []),
-    ] },
-    ...(onsite ? [{ title: `付表${appendixNo(exact, 'onsite')} オンサイト貯留施設の貯留追跡計算結果`, rows: onsiteRows, extra: split(true) }] : []),
-    ...(gravel ? [{
-      title: `付表${appendixNo(exact, 'gravel')} 砕石空隙貯留浸透施設の貯留追跡計算結果`, rows: gravelRows,
-      extra: [{ head: '浸透 Q', values: gravel.design.infiltrationRows.slice(1, n + 1) }],
-    }] : []),
+    ] : split(false)),
+    ...(onsite ? [routingTable('onsite', 'オンサイト貯留施設の貯留追跡計算結果', onsiteRows, split(true))] : []),
+    ...(gravel ? [routingTable('gravel', '砕石空隙貯留浸透施設の貯留追跡計算結果', gravelRows,
+      [{ head: '浸透 Q', values: gravel.design.infiltrationRows.slice(1, n + 1) }])] : []),
   ]
+  let page = firstPage
+  return sources.map((s, i) => {
+    const table = { ...s, no: i + 1, title: `付表${i + 1} ${s.name}`, page, ref: `付表${i + 1}（${page} ページ）` }
+    page += Math.ceil(s.rows.length / (s.rowsPerColumn * 2))
+    return table
+  })
 }
 
-type SubTable = 'onsite' | 'gravel'
-export const appendixNo = (exact: ExactResult, which: SubTable) => (which === 'gravel' && exact.onsite ? 3 : 2)
+const chunk = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, (i + 1) * n))
 
-const pagesOf = (s: TableSource) => Math.ceil(s.rows.length / (ROWS_PER_COLUMN * 2))
-
-// 施設ごとの付表が、付表の先頭から何ページ目に始まるか
-export const tableOffset = (exact: ExactResult, which: SubTable) =>
-  tableSources(exact).slice(0, appendixNo(exact, which) - 1).reduce((s, t) => s + pagesOf(t), 0)
-
-// 付表 貯留追跡計算の数値表（1ページ2段組）
-export function ExactTablePages({ exact, firstPage }: { exact: ExactResult; firstPage: number }) {
-  const sources = tableSources(exact)
-  const offset = (i: number) => sources.slice(0, i).reduce((s, t) => s + pagesOf(t), 0)
-  return <>{sources.map((s, i) => <TablePages key={s.title} source={s} firstPage={firstPage + offset(i)} />)}</>
+// 付表の数値表（1ページ2段組）
+export function AppendixPages({ tables }: { tables: AppendixTable[] }) {
+  return <>{tables.map((t) => <TablePages key={t.key} table={t} />)}</>
 }
 
-function TablePages({ source, firstPage }: { source: TableSource; firstPage: number }) {
-  const { title, rows, extra } = source
-  const chunk = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, (i + 1) * n))
-  const wide = extra.length > 0
-  const cell = { fontSize: 7, paddingVertical: 0.2, ...(wide ? { paddingHorizontal: 2 } : {}) }
-  const heads = [
-    '時刻 t\n(min)', '降雨 r\n(mm/hr)', ...extra.map((e) => `${e.head}\n(m³/s)`),
-    '流入 Qi\n(m³/s)', '放流 Qo\n(m³/s)', '水深 H\n(m)', '貯留量 V\n(m³)',
-  ]
+function TablePages({ table: { title, notes, heads, weights, rows, rowsPerColumn, page: firstPage } }: { table: AppendixTable }) {
+  const wide = heads.length > 6
   const last = heads.length - 1
+  const width = (i: number) => (weights ? { flex: weights[i] } : {})
+  const cell = { fontSize: 7, paddingVertical: 0.2, ...(wide ? { paddingHorizontal: 2 } : {}) }
+  const headCell = { fontSize: wide ? 6 : 7, fontWeight: 'bold' as const, ...(wide ? { paddingHorizontal: 0 } : {}) }
   return (
     <>
-      {chunk(rows, ROWS_PER_COLUMN * 2).map((page, p) => (
+      {chunk(rows, rowsPerColumn * 2).map((page, p) => (
         <Page key={p} size="A4" style={styles.page}>
           <PageChrome pageNo={firstPage + p} />
           <Text style={styles.sectionTitle}>{title}{p > 0 ? '（続き）' : ''}</Text>
+          {notes && p === 0 && <View style={{ marginBottom: 4 }}>{notes.map((t) => <Text key={t} style={{ fontSize: 7.5 }}>{t}</Text>)}</View>}
           <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-            {chunk(page, ROWS_PER_COLUMN).map((col, c) => (
+            {chunk(page, rowsPerColumn).map((col, c) => (
               <View key={c} style={[styles.table, { width: 241, marginRight: c === 0 ? 8 : 0 }]}>
                 <View style={styles.row}>
-                  {heads.map((t, i) => (
-                    <Text key={t} style={[i < last ? styles.nHead : styles.nHeadLast, { fontSize: wide ? 6 : 7, fontWeight: 'bold', ...(wide ? { paddingHorizontal: 0 } : {}) }]}>{t}</Text>
-                  ))}
+                  {heads.map((t, i) => <Text key={t} style={[i < last ? styles.nHead : styles.nHeadLast, headCell, width(i)]}>{t}</Text>)}
                 </View>
                 {col.map((r, i) => (
-                  <View key={r.t} style={i === col.length - 1 ? styles.rowLast : styles.row}>
-                    {[
-                      fi(r.t), f2(r.rainMmhr),
-                      ...extra.map((e) => f3(e.values[(p * 2 + c) * ROWS_PER_COLUMN + i] ?? 0)),
-                      f3(r.inflowM3s), f3(r.outflowM3s), f3(r.depthM), f1(r.volumeM3),
-                    ].map((v, j) => (
-                      <Text key={j} style={[j < last ? styles.nCell : styles.nCellLast, cell]}>{v}</Text>
-                    ))}
+                  <View key={r[0]} style={i === col.length - 1 ? styles.rowLast : styles.row}>
+                    {r.map((v, j) => <Text key={j} style={[j < last ? styles.nCell : styles.nCellLast, cell, width(j)]}>{v}</Text>)}
                   </View>
                 ))}
               </View>

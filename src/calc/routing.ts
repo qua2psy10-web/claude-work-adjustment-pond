@@ -39,6 +39,25 @@ export function rearConcentratedRain(coeff: RainfallCoefficients, tc: number): n
   return Array.from({ length: n }, (_, i) => cumulative(n - i) - cumulative(n - i - 1))
 }
 
+export interface RainfallStep {
+  k: number               // 強い順の番号
+  t: number               // 継続時間 k・tc (分)
+  meanMmhr: number        // 継続時間 t の平均降雨強度 r(t)
+  cumulative: number      // k × r(t)
+  stepMmhr: number        // k 番目の降雨強度 rk = k・r(k・tc) − (k−1)・r((k−1)・tc)
+  endMin: number          // 後方集中型に並べたとき、その降雨が終わる時刻 (分)
+}
+
+// 計画降雨を求める途中の値（rearConcentratedRain の結果から、強い順にたどる）
+export function rainfallSteps(rain: number[], tc: number): RainfallStep[] {
+  let cumulative = 0
+  return [...rain].reverse().map((stepMmhr, i) => {
+    const k = i + 1
+    cumulative += stepMmhr
+    return { k, t: k * tc, meanMmhr: cumulative / k, cumulative, stepMmhr, endMin: (rain.length - i) * tc }
+  })
+}
+
 // オリフィス放流量（手引の解説 5-8 式）
 export function rectOrificeDischarge({ widthM: b, heightM: d, count, coeff }: RectOrifice, h: number): number {
   if (h <= 0 || b <= 0 || d <= 0) return 0
