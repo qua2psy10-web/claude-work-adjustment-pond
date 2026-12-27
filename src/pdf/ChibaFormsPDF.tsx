@@ -271,8 +271,8 @@ function Form5({ x, f }: { x: ChibaFormsInput; f: ChibaForms['form5'] }) {
       { label: '降雨強度 r', unit: 'mm/h', value: f.spillR, note: `年超過確率 1/200 降雨強度式（分割地区名）\n${f.spillFormula}` },
       { label: '設計洪水流量 Q', unit: 'm³/s', value: f.spillQ, note: 'Q=1.2・(f・r・A/360)　（Qc は差し引かない）' },
       { label: 'タイプ', unit: '－', value: f.spillType, note: '越流堤型、立坑型' },
-      { label: '形状寸法　越流堤型', unit: 'm', value: f.weirSize, note: `越流堤型 L=Q/(${f.spillCoeff}・H^(3/2))　L：越流堤の延長(m)` },
-      { label: '形状寸法　立坑型', unit: 'm', value: f.shaftSize, note: `立坑型 R=Q/(${f.spillCoeff}・2π・H^(3/2))　R：立坑の半径(m)` },
+      { label: '形状寸法　越流堤型', unit: 'm', value: f.weirSize, note: '越流堤型 L=Q/(1.8・H^(3/2))　L：越流堤の延長(m)' },
+      { label: '形状寸法　立坑型', unit: 'm', value: f.shaftSize, note: '立坑型 R=Q/(1.8・2π・H^(3/2))　R：立坑の半径(m)' },
       { label: '洪水吐き敷高', unit: 'TP.m', value: f.spillSill, note: 'H：越流水深（=HHWL-HWL）(m)' },
     ] },
     { items: [

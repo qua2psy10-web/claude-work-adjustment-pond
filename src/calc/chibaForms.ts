@@ -6,7 +6,6 @@ import type { AppState } from '../types'
 import type { RainfallCoefficients } from '../standards/rainfall'
 import { prefectureStandards } from '../standards/ibaraki'
 import { GENERAL_STANDARDS } from '../standards/general'
-import { WEIR_COEFF as SPILLWAY_COEFF } from './discharge'
 import { calcPeakFlow, calcRainfallIntensity } from './hydrology'
 import { calcPoolArea, calcPoolVolume, depthForVolume } from './structure'
 import { FACILITY_TYPES, type FacilityResult, type FacilityType } from './infiltration'
@@ -110,7 +109,7 @@ export interface ChibaForms {
     | 'a1' | 'a2' | 'a' | 'direct' | 'directRate' | 'treated' | 'treatedRate' | 'meanInfiltration' | 'gravelStorage' | 'onsiteStorage'
     | 'years' | 'formula' | 'f' | 'tc' | 'qc' | 'allowable' | 'required' | 'orifice' | 'orificeSill'
     | 'spillR' | 'spillFormula' | 'spillQ' | 'spillType' | 'weirSize' | 'shaftSize' | 'spillSill' | 'hhwl' | 'hwl'
-    | 'spillCoeff' | 'surface' | 'volume' | 'volumePerHa' | 'sedimentWork' | 'sedimentDone' | 'totalWork' | 'totalDone' | 'crest' | 'damHeight' | 'freeboard',
+    | 'surface' | 'volume' | 'volumePerHa' | 'sedimentWork' | 'sedimentDone' | 'totalWork' | 'totalDone' | 'crest' | 'damHeight' | 'freeboard',
     string>
   drawing: Record<
     | 'crestWidth' | 'crest' | 'hhwl' | 'hwl' | 'freeboard' | 'damHeight' | 'radius' | 'orifice' | 'orificeSill' | 'bed' | 'foundation'
@@ -339,7 +338,6 @@ export function buildChibaForms(p: {
     spillR: spillway ? f1(spillway.intensityMmhr) : NA,
     spillFormula: spillway && spillCoeff ? `r = ${rainfallFormula(spillCoeff)}（${region.name}）` : '',
     spillQ: spillway ? f2(spillway.dischargeM3s) : NA,
-    spillCoeff: String(SPILLWAY_COEFF),
     spillType: !spillway ? NA : shaft ? '立坑型' : '越流堤型',
     weirSize: spillway && !shaft ? `H=${f2(headM)}  L=${f2(input.spillwayWidthM)}` : NA,
     shaftSize: shaft ? `H=${f2(headM)}  R=${f2(radiusM)}` : NA,
@@ -349,7 +347,6 @@ export function buildChibaForms(p: {
     totalWork: f0(Math.floor(volumeM3 + 1e-6) + work), totalDone: f0(Math.floor(volumeM3 + 1e-6) + done),
     crest, damHeight, freeboard: f2(freeboardM),
   }
-  if (spillway) warnings.push(`洪水吐きの越流水深は流量係数 ${SPILLWAY_COEFF} で計算しています（様式の式は 1.8）。1.8 とした場合より越流水深が大きくなる、安全側の値です。様式の備考には実際に使った係数を記載しています。`)
   if (freeboardM < 0) warnings.push('余裕高が越流水深より小さいため、設計洪水位（HHWL）が天端を超えます。③構造設計の余裕高を見直してください。')
   if (g.sediment.id !== 'construction' && work > g.sedimentM3) {
     warnings.push('計算の堆砂量は完成後の値です。工事中の堆砂量をためる容量は、別に確保できているか確認してください。')
