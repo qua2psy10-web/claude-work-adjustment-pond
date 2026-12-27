@@ -423,7 +423,7 @@ export function calcGeneral(p: {
   const spillway = input.pondType === 'excavated' ? null : calcSpillway({
     rainfall: p.rainfall, returnPeriod: standard.spillwayReturnPeriod(areas[0]),
     concentrationTimeMin: p.concentrationTimeMin, runoff, areaHa: area,
-    factor: SPILLWAY_FACTOR, widthM: input.spillwayWidthM,
+    factor: SPILLWAY_FACTOR, widthM: input.spillwayWidthM, coeff: standard.spillwayCoeff,
   })
 
   const warnings: string[] = []

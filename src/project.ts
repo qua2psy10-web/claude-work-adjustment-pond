@@ -1,3 +1,6 @@
+import {
+  MAX_LAND_USE, MAX_SECTIONS, MAX_TESTS, ONSITE_TYPE_LABELS, defaultChibaForms, newLandUse, newSection, newTest,
+} from './calc/chibaForms'
 import { defaultForestInput } from './calc/forest'
 import { MAX_EXTRA_PERIODS, defaultGeneralInput, type PeriodAllowable } from './calc/general'
 import { MAX_UPPER_ORIFICES, ORIFICE_SHAPE_LABELS, newUpperOrifice } from './calc/orifice'
@@ -44,11 +47,12 @@ export const defaultState = (): AppState => ({
     weirLengthM: 1.0,
   },
   outletInput: defaultOutletInput(),
+  formsInput: defaultChibaForms(),
 })
 
 const SECTION_LABELS: Record<keyof AppState, string> = {
   basic: '基本条件', generalInput: '流域・調整池の条件', forestInput: '林地開発許可基準の条件',
-  hydrologyInput: '水文計算', structureInput: '構造設計', dischargeInput: '放流設備', outletInput: '放流管',
+  hydrologyInput: '水文計算', structureInput: '構造設計', dischargeInput: '放流設備', outletInput: '放流管', formsInput: '県の様式',
 }
 
 // 選択肢が決まっている項目
@@ -64,6 +68,19 @@ const CHOICES: Record<string, readonly string[]> = {
   'structureInput.shape': ['rectangular', 'trapezoidal'],
   'structureInput.lining': ['concrete', 'stone', 'block', 'grass'],
   'dischargeInput.type': ['orifice', 'weir', 'both'],
+  'formsInput.directKind': ['', 'altered', 'unaltered', 'none'],
+  'formsInput.policy': ['plan2', 'temporary'],
+  'formsInput.qcBasis': ['', 'capacity', 'minimum'],
+  'formsInput.completedSediment': ['completed', 'park'],
+  'formsInput.onsiteType': Object.keys(ONSITE_TYPE_LABELS),
+}
+
+// 行数の決まっていない表。1行の初期値と行数の上限
+const LISTS: Record<string, { row: () => object; max: number }> = {
+  'generalInput.upperOrifices': { row: newUpperOrifice, max: MAX_UPPER_ORIFICES },
+  'formsInput.landUse': { row: newLandUse, max: MAX_LAND_USE },
+  'formsInput.sections': { row: newSection, max: MAX_SECTIONS },
+  'formsInput.tests': { row: newTest, max: MAX_TESTS },
 }
 
 const EXTRA_PERIODS = Object.values(prefectureStandards).flatMap((s) => s.availableReturnPeriods)
@@ -108,10 +125,11 @@ function conform(base: unknown, data: unknown, path: string, invalid: string[], 
       return [conform(newFacility(d.type as Facility['type']), d, `${path}[]`, invalid, missing) as Facility]
     })
   }
-  if (path === 'generalInput.upperOrifices') {
+  if (LISTS[path]) {
+    const { row, max } = LISTS[path]
     if (!Array.isArray(data)) return reject()
-    if (data.length > MAX_UPPER_ORIFICES) invalid.push(path)
-    return data.slice(0, MAX_UPPER_ORIFICES).map((d) => conform(newUpperOrifice(), d, `${path}[]`, invalid, missing))
+    if (data.length > max) invalid.push(path)
+    return data.slice(0, max).map((d) => conform(row(), d, `${path}[]`, invalid, missing))
   }
   if (path === 'generalInput.extraPeriods') {
     if (!Array.isArray(data)) return reject()

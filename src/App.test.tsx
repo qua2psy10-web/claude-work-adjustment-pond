@@ -267,6 +267,29 @@ describe('保存と読み込み', () => {
   })
 })
 
+describe('千葉県の様式', () => {
+  it('千葉県の防災調整池でだけタブが出て、入力した内容が残り、空欄になる項目を示す', () => {
+    render(<App />)
+    expect(screen.queryByText(/⑥ 県の様式/)).toBeNull()
+    change(screen.getByDisplayValue('茨城県'), 'chiba')
+    change(screen.getByLabelText(/^不浸透域の面積/), '1')
+    change(screen.getByLabelText(/^許容放流量/), '0.025')
+    fireEvent.click(screen.getByText(/⑥ 県の様式/))
+    expect(screen.getByText(/^様式-1: .*開発事業者名/)).toBeTruthy()
+    change(screen.getByLabelText('開発事業者名'), '架空建設')
+    expect(screen.queryByText(/^様式-1: .*開発事業者名/)).toBeNull()
+    expect(screen.queryByText(/様式-3/, { selector: 'p.text-gray-700' })).toBeNull()
+    change(screen.getByLabelText(/^許容放流比流量の考え方/), 'capacity')
+    expect(screen.getByText(/^作成する様式: .*様式-3/)).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('土地利用1 削除'))
+    expect(screen.getAllByLabelText(/^土地利用\d 面積/)).toHaveLength(3)
+
+    fireEvent.click(screen.getByText(/① 基本条件/))
+    fireEvent.click(screen.getByText(/⑥ 県の様式/))
+    expect((screen.getByLabelText('開発事業者名') as HTMLInputElement).value).toBe('架空建設')
+  })
+})
+
 it('構造設計と放流設備の画面に図面を表示する', () => {
   render(<App />)
   change(screen.getByDisplayValue('茨城県'), 'chiba')

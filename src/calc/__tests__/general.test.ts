@@ -68,6 +68,13 @@ describe('calcGeneral 千葉県', () => {
 })
 
 describe('calcGeneral 千葉県の厳密計算法', () => {
+  it('余水吐は流量係数 1.8 とし、手引の解説 計算例-1（f=0.88、Q=4.875 m³/s、L=10.8 m、H=0.4 m）と一致する', () => {
+    const s = run('chiba', 'chiba', { areas: { impervious: 6.615, pervious: 2.835 }, pondType: 'fill', spillwayWidthM: 10.76 }, { qa: 0.236, tc: 10 }).result!.spillway!
+    expect(s.coeff).toBe(1.8)
+    expect(s.dischargeM3s).toBeCloseTo(4.875, 2)
+    expect(s.headM).toBeCloseTo(0.4, 2)
+  })
+
   const areas = { impervious: 1, pervious: 1 }
 
   it('既定で厳密計算法を使い、早見表（1/50・f=0.8・0.025 m³/s/ha → 1,147 m³/ha）に近い値になる', () => {

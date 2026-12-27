@@ -1,3 +1,4 @@
+import type { ChibaFormsInput } from './calc/chibaForms'
 import type { ForestInput } from './calc/forest'
 import type { GeneralInput } from './calc/general'
 import type { OutletInput } from './calc/outlet'
@@ -83,4 +84,5 @@ export interface AppState {
   structureInput: StructureInput
   dischargeInput: DischargeInput
   outletInput: OutletInput
+  formsInput: ChibaFormsInput       // 千葉県の様式
 }

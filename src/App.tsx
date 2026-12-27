@@ -9,12 +9,14 @@ import { StructureForm } from './components/forms/StructureForm'
 import { DischargeForm } from './components/forms/DischargeForm'
 import { OutletForm } from './components/forms/OutletForm'
 import { ExactDischargeForm } from './components/forms/ExactDischargeForm'
+import { ChibaFormsForm } from './components/forms/ChibaFormsForm'
 import { ReportPreview } from './components/report/ReportPreview'
 import { prefectureStandards } from './standards/ibaraki'
 import { GENERAL_STANDARDS } from './standards/general'
 import { calcGeneral, checkGeneral, type GeneralDesign } from './calc/general'
 import { calcForest, type ForestDesign } from './calc/forest'
 import { calcStructureResult } from './calc/structure'
+import { buildChibaForms } from './calc/chibaForms'
 import { calcOutlet } from './calc/outlet'
 import { calcDischargeResult, exactDischargeResult } from './calc/discharge'
 import {
@@ -210,6 +212,12 @@ export default function App() {
     })
   }, [hasOutlet, general, dischargeResult, state.outletInput, design.basic.allowableDischargeM3s])
 
+  const hasForms = !isForest && state.basic.prefecture === 'chiba'
+  const forms = useMemo(
+    () => (hasForms && general ? buildChibaForms({ state: design, general, outlet }) : null),
+    [hasForms, design, general, outlet],
+  )
+
   const drawings = useMemo(() => projectDrawings({ state, forest, general, outlet }), [state, forest, general, outlet])
 
   const structureOk = general
@@ -222,6 +230,7 @@ export default function App() {
     { id: 3, label: '③ 構造設計', isValid: structureResult ? structureResult.isCapacityOk && structureOk : null },
     { id: 4, label: '④ 放流設備', isValid: dischargeResult ? dischargeResult.isDischargeOk && outlet?.ok !== false : null },
     { id: 5, label: '⑤ 報告書', isValid: null },
+    ...(hasForms ? [{ id: 6, label: '⑥ 県の様式', isValid: null }] : []),
   ]
 
   return (
@@ -342,6 +351,16 @@ export default function App() {
                 dischargeResult={dischargeResult}
                 outlet={outlet}
                 drawings={drawings}
+              />
+            )}
+            {activeTab === 6 && hasForms && (
+              <ChibaFormsForm
+                value={state.formsInput}
+                projectName={state.basic.projectName}
+                forms={forms}
+                isDam={state.generalInput.pondType !== 'excavated'}
+                returnPeriods={standard.availableReturnPeriods}
+                onChange={(formsInput) => setState((s) => ({ ...s, formsInput }))}
               />
             )}
           </div>

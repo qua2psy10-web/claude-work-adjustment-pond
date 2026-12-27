@@ -36,6 +36,7 @@ export interface GeneralStandard {
   sedimentArea: 'first' | 'all'       // 堆砂量の対象面積の既定（first = 1番目の区分のみ）
   autoSediment: (developedHa: number) => string
   spillwayReturnPeriod: (developedHa: number) => number
+  spillwayCoeff: number               // 余水吐の越流の流量係数
   freeboardConfirmed: boolean
   exactMethod: boolean                // 厳密計算法（貯留追跡計算）を標準とする
   outletPipe: boolean                 // 放流管の口径の規定がある
@@ -68,6 +69,7 @@ export const GENERAL_STANDARDS: Record<string, GeneralStandard> = {
     sedimentArea: 'first',
     autoSediment: (ha) => (ha >= 5 ? 'large' : 'small'),
     spillwayReturnPeriod: (ha) => (ha >= 5 ? 200 : 30),
+    spillwayCoeff: 1.6,
     freeboardConfirmed: false,
     exactMethod: false,
     outletPipe: false,
@@ -103,6 +105,7 @@ export const GENERAL_STANDARDS: Record<string, GeneralStandard> = {
     sedimentArea: 'all',
     autoSediment: () => 'construction',
     spillwayReturnPeriod: () => 200,
+    spillwayCoeff: 1.8,               // 手引の解説（6-4）式
     freeboardConfirmed: true,
     exactMethod: true,
     outletPipe: true,
