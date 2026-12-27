@@ -2,7 +2,6 @@ import { NumberInput } from '../NumberInput'
 import type { StructureInput, PoolShape, SlopeLiningType } from '../../types'
 import type { StructureCalcResult } from '../../calc/structure'
 import { CHECK_LABELS, type CheckStatus, type GeneralChecks, type StandardCheck } from '../../calc/general'
-import { CrossSectionDrawing } from '../drawings/CrossSectionDrawing'
 
 interface Props {
   value: StructureInput
@@ -126,7 +125,6 @@ export function StructureForm({ value, result, requiredStorageM3, requiredFreebo
               </div>
             </div>
           )}
-          <CrossSectionDrawing input={value} result={result} />
         </div>
       </div>
     </div>

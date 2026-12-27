@@ -1,5 +1,5 @@
 import { Svg, G, Line, Polyline, Circle, Rect, Text as SvgText } from '@react-pdf/renderer'
-import type { PoolShape } from '../types'
+import type { StageLevel } from '../drawings/levels'
 import { niceScale, spreadLabels, ticksOf } from './chartLayout'
 
 const FONT = 'NotoSansJP'
@@ -124,86 +124,6 @@ export function XYChart({
   )
 }
 
-interface PondSectionProps {
-  shape: PoolShape
-  bottomWidthM: number
-  slopeRatio: number
-  waterDepthM: number
-  freeboardM: number
-  width?: number
-  height?: number
-}
-
-// 貯留施設の横断面図（矩形／台形）
-export function PondSection({
-  shape, bottomWidthM, slopeRatio, waterDepthM, freeboardM,
-  width = 440, height = 150,
-}: PondSectionProps) {
-  const mL = 58, mR = 58, mT = 22, mB = 26
-  const pw = width - mL - mR
-  const ph = height - mT - mB
-
-  const totalDepth = waterDepthM + freeboardM
-  const n = shape === 'rectangular' ? 0 : slopeRatio
-  const fullTopW = bottomWidthM + 2 * n * totalDepth   // 天端（地盤面）での幅
-  const waterTopW = bottomWidthM + 2 * n * waterDepthM // 設計水位での幅
-
-  const sxw = pw / fullTopW
-  const syh = ph / totalDepth
-
-  const yTop = mT
-  const yBot = mT + ph
-  const yWater = mT + freeboardM * syh
-
-  const xTL = mL
-  const xTR = mL + pw
-  const xBL = mL + n * totalDepth * sxw
-  const xBR = xTR - n * totalDepth * sxw
-  const xWL = mL + ((fullTopW - waterTopW) / 2) * sxw
-  const xWR = xTR - ((fullTopW - waterTopW) / 2) * sxw
-
-  return (
-    <Svg width={width} height={height}>
-      {/* 地盤面（天端から左右に延長） */}
-      <Line x1={xTL - 22} y1={yTop} x2={xTL} y2={yTop} stroke="#000" strokeWidth={1} />
-      <Line x1={xTR} y1={yTop} x2={xTR + 22} y2={yTop} stroke="#000" strokeWidth={1} />
-      {/* 池の輪郭（左法面→底→右法面） */}
-      <Polyline
-        points={`${xTL},${yTop} ${xBL},${yBot} ${xBR},${yBot} ${xTR},${yTop}`}
-        fill="none" stroke="#000" strokeWidth={1.2}
-      />
-      {/* 設計水位（破線）と記号 */}
-      <Line x1={xWL} y1={yWater} x2={xWR} y2={yWater} stroke="#000" strokeWidth={0.8} strokeDasharray="5,2" />
-      <SvgText x={xWR - 2} y={yWater - 4} textAnchor="end" style={LABEL_FONT}>▽ H.W.L</SvgText>
-      {/* 寸法ラベル */}
-      <SvgText x={(xBL + xBR) / 2} y={yBot + 11} textAnchor="middle" style={LABEL_FONT}>
-        {`B = ${bottomWidthM.toFixed(2)} m`}
-      </SvgText>
-      <SvgText x={(xTL + xTR) / 2} y={yTop - 6} textAnchor="middle" style={LABEL_FONT}>
-        {shape === 'rectangular' ? `B = ${bottomWidthM.toFixed(2)} m` : `T' = ${fullTopW.toFixed(2)} m`}
-      </SvgText>
-      {/* 右側: 水深・余裕高 */}
-      <Line x1={xTR + 12} y1={yTop} x2={xTR + 12} y2={yWater} stroke="#000" strokeWidth={0.5} />
-      <Line x1={xTR + 12} y1={yWater} x2={xTR + 12} y2={yBot} stroke="#000" strokeWidth={0.5} />
-      <Line x1={xTR + 9} y1={yTop} x2={xTR + 15} y2={yTop} stroke="#000" strokeWidth={0.5} />
-      <Line x1={xTR + 9} y1={yWater} x2={xTR + 15} y2={yWater} stroke="#000" strokeWidth={0.5} />
-      <Line x1={xTR + 9} y1={yBot} x2={xTR + 15} y2={yBot} stroke="#000" strokeWidth={0.5} />
-      <SvgText x={xTR + 18} y={(yTop + yWater) / 2 + 2.5} textAnchor="start" style={LABEL_FONT}>
-        {`Hf = ${freeboardM.toFixed(2)}`}
-      </SvgText>
-      <SvgText x={xTR + 18} y={(yWater + yBot) / 2 + 2.5} textAnchor="start" style={LABEL_FONT}>
-        {`h = ${waterDepthM.toFixed(2)}`}
-      </SvgText>
-      {/* 法面勾配 */}
-      {shape !== 'rectangular' && (
-        <SvgText x={(xTL + xBL) / 2 - 8} y={(yTop + yBot) / 2} textAnchor="end" style={LABEL_FONT}>
-          {`1:${slopeRatio}`}
-        </SvgText>
-      )}
-    </Svg>
-  )
-}
-
 // 罫線や曲線と重なっても読めるよう、背景を白く抜いたラベル（7pt）
 function LabelOnWhite({ x, y, anchor = 'start', children: text }: { x: number; y: number; anchor?: 'start' | 'end'; children: string }) {
   const w = [...text].reduce((s, c) => s + (/[!-~ ³²]/.test(c) ? 3.7 : 7), 0)
@@ -285,8 +205,6 @@ export function TimePanels({ panels, width = 470, panelHeight, xMax, xStep, xLab
     </Svg>
   )
 }
-
-export interface StageLevel { depthM: number; label: string }
 
 // 水位－面積、水位－容量の曲線。縦軸が池底からの水位。主な水位は右側にまとめて示す
 export function StageChart({ width = 470, height, labelWidth = 130, topM, valueAt, xLabel, levels }: {

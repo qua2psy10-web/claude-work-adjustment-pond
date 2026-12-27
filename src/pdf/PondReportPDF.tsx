@@ -12,8 +12,10 @@ import { DAM_TYPE_LABELS, FOREST_STANDARDS } from '../standards/forest'
 import { GENERAL_STANDARDS } from '../standards/general'
 import { CHECK_LABELS, type GeneralDesign } from '../calc/general'
 import type { ForestDesign } from '../calc/forest'
-import { XYChart, PondSection } from './charts'
-import { StageCurvePage, SummaryPage, stageLevels } from './SummarySections'
+import type { ProjectDrawings } from '../drawings'
+import { XYChart } from './charts'
+import { StageCurvePage, SummaryPage } from './SummarySections'
+import { DrawingPages, DrawingPdf } from './DrawingPages'
 import { ForestBasinPage, ForestSpillwaySection } from './ForestSections'
 import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
 import { orificeSize } from '../calc/orifice'
@@ -100,6 +102,7 @@ interface Props {
   structureResult: StructureCalcResult | null
   dischargeResult: DischargeCalcResult | null
   outlet?: OutletResult | null
+  drawings: ProjectDrawings
 }
 
 // 本文ページ共通の枠・ページ番号
@@ -150,7 +153,7 @@ const f2 = (n: number) => n.toFixed(2)
 const f3 = (n: number) => n.toFixed(3)
 const fi = (n: number) => Math.round(n).toLocaleString()
 
-export function PondReportPDF({ state, forest, general, hydrologyResult, structureResult, dischargeResult, outlet }: Props) {
+export function PondReportPDF({ state, forest, general, hydrologyResult, structureResult, dischargeResult, outlet, drawings }: Props) {
   const { basic, hydrologyInput, structureInput, dischargeInput } = state
   const standard = prefectureStandards[basic.prefecture]
   const prefectureName = standard?.name ?? basic.prefecture
@@ -189,7 +192,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const periods = exact && exact.periods.length > 1 ? 1 : 0
   const extraPeriods = exact?.periods.slice(1) ?? []
   const periodsTitle = `${sec(3)} 確率年ごとの放流量`
-  const levels = stageLevels({ structure: structureInput, design, exact })
+  const { levels } = drawings
 
   // 必要調節容量の計算過程表（20分刻み）
   const storageRows = coeff
@@ -221,7 +224,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const hasWeir = !exact && (dischargeInput.type === 'weir' || dischargeInput.type === 'both')
   // 両方の放流設備や放流管を計算すると 4章が長くなるため、4.2 以降を次のページに分ける
   const split = design && ((hasOrifice && hasWeir) || (outlet && !exact) || (outlet && exact && (exact.orifices.length > 1 || periods > 0))) ? 1 : 0
-  const appendix = general && exact ? appendixTables(general, exact, 9 + extra + periods + split) : []
+  const appendix = general && exact ? appendixTables(general, exact, 11 + extra + periods + split) : []
   const refOf = (key: string) => appendix.find((t) => t.key === key)?.ref ?? ''
   const spillwaySection = forest
     ? <ForestSpillwaySection forest={forest} freeboardM={structureInput.freeboardM} />
@@ -267,6 +270,9 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <View style={styles.tocRow}><Text style={styles.tocChapter}>5章 総括表</Text><Text style={styles.tocPage}>{7 + extra + periods + split}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>5.1 設計値の一覧</Text><Text style={styles.tocPage}>{7 + extra + periods + split}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>5.2 計算結果のまとめ</Text><Text style={styles.tocPage}>{8 + extra + periods + split}</Text></View>
+        <View style={styles.tocRow}><Text style={styles.tocChapter}>6章 図面</Text><Text style={styles.tocPage}>{9 + extra + periods + split}</Text></View>
+        <View style={styles.tocRow}><Text style={styles.tocSection}>6.1 調整池平面図・断面図</Text><Text style={styles.tocPage}>{9 + extra + periods + split}</Text></View>
+        <View style={styles.tocRow}><Text style={styles.tocSection}>6.2 放流施設構造図</Text><Text style={styles.tocPage}>{10 + extra + periods + split}</Text></View>
         {appendix.map((t) => <View key={t.key} style={styles.tocRow}><Text style={styles.tocChapter}>{t.title}</Text><Text style={styles.tocPage}>{t.page}</Text></View>)}
       </Page>
 
@@ -482,14 +488,8 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           <KVRow label="余裕高 (m)" value={f2(structureInput.freeboardM)} last />
         </View>
 
-        <Text style={styles.clause}>2) 断面図</Text>
-        <PondSection
-          shape={structureInput.shape}
-          bottomWidthM={structureInput.bottomWidthM}
-          slopeRatio={structureInput.slopeRatio}
-          waterDepthM={structureInput.waterDepthM}
-          freeboardM={structureInput.freeboardM}
-        />
+        <Text style={styles.clause}>2) 断面図{drawings.pond ? `　　${drawings.pond.cross.scale}` : ''}</Text>
+        {drawings.pond && <DrawingPdf drawing={drawings.pond.cross} />}
 
         {structureResult ? (
           <>
@@ -765,6 +765,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
               series={[{ label: 'V(t)', points: curveRows.map(({ t, v }) => ({ x: t, y: v })) }]} legendPos="tl" />
           ) : null}
       />
+      <DrawingPages pond={drawings.pond} works={drawings.works} pageNo={9 + extra + periods + split} />
       <AppendixPages tables={appendix} />
     </Document>
   )

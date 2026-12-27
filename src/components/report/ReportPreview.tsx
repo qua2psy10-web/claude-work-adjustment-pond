@@ -1,5 +1,6 @@
 import { PDFDownloadLink } from '@react-pdf/renderer'
 import { PondReportPDF } from '../../pdf/PondReportPDF'
+import type { ProjectDrawings } from '../../drawings'
 import type { AppState, HydrologyResult } from '../../types'
 import type { ForestDesign } from '../../calc/forest'
 import type { CheckStatus, GeneralDesign } from '../../calc/general'
@@ -16,6 +17,7 @@ interface Props {
   structureResult: StructureCalcResult | null
   dischargeResult: DischargeCalcResult | null
   outlet: OutletResult | null
+  drawings: ProjectDrawings
 }
 
 const standardCheck = (label: string, status: CheckStatus) => ({
@@ -24,7 +26,7 @@ const standardCheck = (label: string, status: CheckStatus) => ({
   unconfirmed: status === 'unconfirmed',
 })
 
-export function ReportPreview({ state, forest, general, structureOk, hydrologyResult, structureResult, dischargeResult, outlet }: Props) {
+export function ReportPreview({ state, forest, general, structureOk, hydrologyResult, structureResult, dischargeResult, outlet, drawings }: Props) {
   const allOk = structureResult?.isCapacityOk && dischargeResult?.isDischargeOk && structureOk && outlet?.ok !== false
 
   const checks: { label: string; ok: boolean; unconfirmed?: boolean }[] = [
@@ -66,6 +68,7 @@ export function ReportPreview({ state, forest, general, structureOk, hydrologyRe
             structureResult={structureResult}
             dischargeResult={dischargeResult}
             outlet={outlet}
+            drawings={drawings}
           />
         }
         fileName={fileName}
