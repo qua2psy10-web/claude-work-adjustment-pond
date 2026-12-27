@@ -85,6 +85,32 @@ export function hydrograph(flows: number[], tc: number): number[] {
   })
 }
 
+const DEPTH_TOLERANCE_M = 1e-12
+
+// 単調に増える g について g(x) = 0 となる x ≧ 0 を求める（g(0) ≦ 0。hi は上端の見当）
+// 解をはさむ区間を保ったまま逆2次補間で縮め、補間が使えないときは二分する（Chandrupatla の方法）
+function solveIncreasing(g: (x: number) => number, hi: number): number {
+  let b = 0, fb = g(0)
+  if (fb >= 0) return 0
+  let a = hi, fa = g(a)
+  while (fa < 0) { b = a; fb = fa; a *= 2; fa = g(a) }
+  let c = b, fc = fb, ratio = 0.5
+  for (let i = 0; i < 100; i++) {
+    const x = a + ratio * (b - a), fx = g(x)
+    if (fx > 0 === fa > 0) { c = a; fc = fa } else { c = b; fc = fb; b = a; fb = fa }
+    a = x; fa = fx
+    const best = Math.abs(fa) < Math.abs(fb) ? a : b
+    const limit = DEPTH_TOLERANCE_M / Math.abs(b - a)
+    if (fa === 0 || limit > 0.5) return best
+    const xi = (a - b) / (c - b), phi = (fa - fb) / (fc - fb)
+    ratio = phi * phi < xi && (1 - phi) * (1 - phi) < 1 - xi
+      ? (fa / (fb - fa)) * (fc / (fb - fc)) + ((c - a) / (b - a)) * (fa / (fc - fa)) * (fb / (fc - fb))
+      : 0.5
+    ratio = Math.min(1 - limit, Math.max(limit, ratio))
+  }
+  return a
+}
+
 export function routeStorage(p: {
   rain: number[]; tc: number
   inflow: number[]          // 計算間隔ごとの流入量（hydrograph の値）
@@ -110,13 +136,7 @@ export function routeStorage(p: {
     // 連続式の中央差分: V' + Δt/2・Qo(H') = V + Δt・(Qi の平均) − Δt/2・Qo(H)
     const rhs = Math.max(0, v + dtSec * ((qi + qiNext) / 2 - (1 - theta) * qo))
     const g = (x: number) => volumeAt(x) + theta * dtSec * dischargeAt(x) - rhs
-    let lo = 0, hi = Math.max(0.1, h * 1.1)
-    while (g(hi) < 0) { lo = hi; hi *= 2 }
-    for (let i = 0; i < 40; i++) {
-      const m = (lo + hi) / 2
-      if (g(m) < 0) lo = m; else hi = m
-    }
-    h = (lo + hi) / 2
+    h = solveIncreasing(g, Math.max(0.1, h * 1.1))
     let overflow = 0
     if (fullDepthM !== undefined && h > fullDepthM) {
       h = fullDepthM
