@@ -1,5 +1,5 @@
 import type { DischargeInput, DischargeType } from '../types'
-import type { FloodRelease } from './forestFlood'
+import type { ReleaseCheck } from './releaseCheck'
 
 const GRAVITY = 9.81
 const ORIFICE_COEFF = 0.6
@@ -54,7 +54,9 @@ export interface DischargeCalcResult {
   weirDischargeM3s: number
   totalDischargeM3s: number
   isDischargeOk: boolean
-  flood?: { release: FloodRelease; designDepthOk: boolean }   // 林地開発「水害の防止」の確率年ごとの判定と、設計水深での判定
+  // 簡便式のとき: 最高水位と放流量の判定と、設計水深での放流量だけの判定（isDischargeOk は両方を満たす場合だけ true）
+  release?: ReleaseCheck
+  designDepthOk?: boolean
 }
 
 // 厳密計算法では、貯留追跡計算による最大放流量で判定する。確率年ごとに判定するときは、すべて満たす場合だけ OK とする

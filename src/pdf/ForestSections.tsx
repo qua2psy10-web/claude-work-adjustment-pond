@@ -2,7 +2,8 @@ import { Page, Text, View } from '@react-pdf/renderer'
 import type { ReactNode } from 'react'
 import { COVERS, COVER_LABELS, DAM_TYPE_LABELS, FLOOD_STATUS_LABELS, PERMEABILITY_LABELS } from '../standards/forest'
 import type { ForestDesign, ForestPhase } from '../calc/forest'
-import { isSelected, type FloodRelease, type FloodResult } from '../calc/forestFlood'
+import { isSelected, type FloodResult } from '../calc/forestFlood'
+import type { ReleaseCheck } from '../calc/releaseCheck'
 import { Grid } from './ExactSections'
 import { ItemHeader, ItemRow, PageChrome, styles } from './PondReportPDF'
 
@@ -161,13 +162,14 @@ export function ForestFloodPage({ forest, flood, planYears, pageNo }: { forest: 
 }
 export const FLOOD_TITLE = '2.2 水害の防止のための許容放流量'
 
-// 4.1 確率年ごとの放流量の判定
-export function ForestReleaseSection({ release, waterDepthM, no }: { release: FloodRelease; waterDepthM: number; no: number }) {
+// 4.1 簡便式による最高水位と放流量の判定（林地開発・防災調整池で共通）
+export function ReleaseSection({ release, waterDepthM, no }: { release: ReleaseCheck; waterDepthM: number; no: number }) {
   const { checks } = release
   const ng = checks.filter((c) => !c.dischargeOk || !c.levelOk)
+  const multi = checks.length > 1
   return (
     <View wrap={false}>
-      <Text style={styles.clause}>{no}) 確率年ごとの判定（水害の防止）</Text>
+      <Text style={styles.clause}>{no}) {multi ? '確率年ごとの判定（水害の防止）' : '最高水位の判定'}</Text>
       <View style={styles.calcBlock}>
         <L>池の貯留量（堆砂量を除く）が、その水位の放流量で必要となる簡便式の調節容量とつり合う水位を最高水位とする。</L>
       </View>
@@ -176,12 +178,12 @@ export function ForestReleaseSection({ release, waterDepthM, no }: { release: Fl
           `1/${c.condition.returnPeriodYears} 年`, f2(c.levelM), c.storageM3.toLocaleString(), f3(c.outflowM3s), f3(c.condition.allowableM3s), c.dischargeOk && c.levelOk ? 'OK' : 'NG',
         ])} />
       <View style={styles.calcBlock}>
-        {ng.length === 0 && <L>∴ すべての確率年で、放流量は許容放流量以下、最高水位は設計水深 {f2(waterDepthM)} (m) 以下である。</L>}
+        {ng.length === 0 && <L>∴ {multi ? 'すべての確率年で、' : ''}最高水位のときの放流量は許容放流量以下、最高水位は設計水深 {f2(waterDepthM)} (m) 以下である。</L>}
         {checks.some((c) => !c.dischargeOk) && (
           <L>∴ {checks.filter((c) => !c.dischargeOk).map((c) => `1/${c.condition.returnPeriodYears} 年`).join('、')}確率の放流量が許容放流量を超過している。放流施設の見直しが必要である。</L>
         )}
         {checks.some((c) => !c.levelOk) && (
-          <L>∴ {checks.filter((c) => !c.levelOk).map((c) => `1/${c.condition.returnPeriodYears} 年`).join('、')}確率の最高水位が設計水深 {f2(waterDepthM)} (m) を超過している。池形状の見直しが必要である。</L>
+          <L>∴ {checks.filter((c) => !c.levelOk).map((c) => `1/${c.condition.returnPeriodYears} 年`).join('、')}確率の最高水位が設計水深 {f2(waterDepthM)} (m) を超過している。放流施設又は池形状の見直しが必要である。</L>
         )}
       </View>
     </View>

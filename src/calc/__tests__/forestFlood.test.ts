@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { CHIBA_RAINFALL, IBARAKI_RAINFALL } from '../../standards/rainfall'
 import { calcForest, defaultForestInput, type ForestInput } from '../forest'
-import { checkFloodRelease, floodReleaseOk, newFloodPoint, type FloodPointInput } from '../forestFlood'
+import { newFloodPoint, type FloodPointInput } from '../forestFlood'
+import { checkRelease, releaseOk } from '../releaseCheck'
 import { calcReleaseAt } from '../discharge'
 import type { DischargeInput, StructureInput } from '../../types'
 
@@ -121,9 +122,9 @@ describe('水害の防止の放流量の判定', () => {
   }
   const orifice = (orificeDiameterM: number): DischargeInput => ({ type: 'orifice', orificeDiameterM, orificeCount: 1, weirLengthM: 1 })
   const r = run([point({ capacityM3s: 6.3 })], { sedimentYears: 1 })
-  const basin = { areaHa: 4, runoffBefore: 0.5, runoffDesign: r.designRunoff, concentrationTimeMin: 10 }
+  const basin = { areaHa: 4, runoffDesign: r.designRunoff, concentrationTimeMin: 10 }
   const check = (discharge: DischargeInput, s = structure) =>
-    checkFloodRelease({ conditions: r.flood!.conditions, basin, sedimentM3: r.sedimentM3, structure: s, discharge })!
+    checkRelease({ conditions: r.flood!.conditions, basin, sedimentM3: r.sedimentM3, structure: s, discharge })!
 
   it('水位までの容量が、その放流量で必要な容量とつり合う', () => {
     for (const d of [orifice(0.2), orifice(0.35), { ...orifice(0.2), type: 'both' as const }, { ...orifice(0.2), type: 'weir' as const }]) {
@@ -153,12 +154,12 @@ describe('水害の防止の放流量の判定', () => {
     const c = check(orifice(0.05), { ...structure, bottomWidthM: 15 })
     expect(c.checks.every((x) => x.dischargeOk)).toBe(true)
     expect(c.checks[0].levelOk).toBe(false)
-    expect(floodReleaseOk(c)).toBe(false)
+    expect(releaseOk(c)).toBe(false)
   })
 
-  it('n年の条件がないとき、池の寸法がないときは判定しない', () => {
+  it('許容放流量がないとき、池の寸法がないときは判定しない', () => {
     const base = { basin, sedimentM3: 0, structure, discharge: orifice(0.2) }
-    expect(checkFloodRelease({ ...base, conditions: r.flood!.conditions.slice(0, 1) })).toBeNull()
-    expect(checkFloodRelease({ ...base, conditions: r.flood!.conditions, structure: { ...structure, poolLengthM: 0 } })).toBeNull()
+    expect(checkRelease({ ...base, conditions: [{ ...r.flood!.conditions[0], allowableM3s: 0 }] })).toBeNull()
+    expect(checkRelease({ ...base, conditions: r.flood!.conditions, structure: { ...structure, poolLengthM: 0 } })).toBeNull()
   })
 })
