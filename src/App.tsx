@@ -20,6 +20,8 @@ import { calcDischargeResult, exactDischargeResult } from './calc/discharge'
 import {
   autosave, defaultState, loadAutosave, MAX_FILE_BYTES, parseProject, projectFileName, serializeProject, type ParsedProject,
 } from './project'
+import { projectDrawings } from './drawings'
+import { DrawingSvg } from './components/drawings/DrawingSvg'
 import type { AppState, BasicConditions, HydrologyResult } from './types'
 import type { StructureCalcResult } from './calc/structure'
 import type { DischargeCalcResult } from './calc/discharge'
@@ -208,6 +210,8 @@ export default function App() {
     })
   }, [hasOutlet, general, dischargeResult, state.outletInput, design.basic.allowableDischargeM3s])
 
+  const drawings = useMemo(() => projectDrawings({ state, forest, general, outlet }), [state, forest, general, outlet])
+
   const structureOk = general
     ? general.checks.freeboard.status !== 'ng' && general.checks.slope.status !== 'ng'
     : !forest || state.structureInput.freeboardM >= forest.result.requiredFreeboardM - 1e-9
@@ -282,6 +286,15 @@ export default function App() {
                 onChange={(structureInput: any) => setState((s) => ({ ...s, structureInput }))}
               />
             )}
+            {activeTab === 3 && drawings.pond && (
+              <div className="space-y-4 border-t border-gray-200 pt-6 mt-6">
+                <h3 className="text-sm font-semibold text-gray-700">図面（報告書の 6.1 と同じ図）</h3>
+                <DrawingSvg title="平面図" drawing={drawings.pond.plan} />
+                <DrawingSvg title="横断図（A－A）" drawing={drawings.pond.cross} />
+                <DrawingSvg title="縦断図（B－B）" drawing={drawings.pond.long} />
+                <p className="text-xs text-gray-500">放流施設と余水吐の位置は計算で定めていないため、仮に下流側の端に描いています。縮尺は報告書に表示します。</p>
+              </div>
+            )}
             {activeTab === 4 && general?.result.exact && (
               <ExactDischargeForm
                 value={state.generalInput}
@@ -309,6 +322,15 @@ export default function App() {
                 onChange={(outletInput) => setState((s) => ({ ...s, outletInput }))}
               />
             )}
+            {activeTab === 4 && drawings.works && (
+              <div className="space-y-4 border-t border-gray-200 pt-6 mt-6">
+                <h3 className="text-sm font-semibold text-gray-700">放流施設構造図（報告書の 6.2 と同じ図）</h3>
+                {drawings.works.front && <DrawingSvg title="正面図（池側から見る）" drawing={drawings.works.front} />}
+                {drawings.works.side && <DrawingSvg title="断面図" drawing={drawings.works.side} />}
+                {drawings.works.spillway && <DrawingSvg title="余水吐 越流部正面図" drawing={drawings.works.spillway} />}
+                {drawings.works.notes.map((n) => <p key={n} className="text-xs text-gray-500">※ {n}</p>)}
+              </div>
+            )}
             {activeTab === 5 && (
               <ReportPreview
                 state={design}
@@ -319,6 +341,7 @@ export default function App() {
                 structureResult={structureResult}
                 dischargeResult={dischargeResult}
                 outlet={outlet}
+                drawings={drawings}
               />
             )}
           </div>

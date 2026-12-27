@@ -266,3 +266,14 @@ describe('保存と読み込み', () => {
     expect(area()).toBe('2')
   })
 })
+
+it('構造設計と放流設備の画面に図面を表示する', () => {
+  render(<App />)
+  change(screen.getByDisplayValue('茨城県'), 'chiba')
+  change(screen.getByLabelText(/^不浸透域の面積/), '1')
+  change(screen.getByLabelText(/^許容放流量/), '0.05')
+  fireEvent.click(screen.getByText(/③ 構造設計/))
+  expect(screen.getByRole('img', { name: '平面図' })).toBeTruthy()
+  fireEvent.click(screen.getByText(/④ 放流設備/))
+  expect(screen.getByRole('img', { name: '正面図（池側から見る）' })).toBeTruthy()
+})
