@@ -13,9 +13,10 @@ import { GENERAL_STANDARDS } from '../standards/general'
 import { CHECK_LABELS, type GeneralDesign } from '../calc/general'
 import type { ForestDesign } from '../calc/forest'
 import { XYChart, PondSection } from './charts'
+import { StageCurvePage, SummaryPage, stageLevels } from './SummarySections'
 import { ForestBasinPage, ForestSpillwaySection } from './ForestSections'
 import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
-import { ExactCharts, ExactDischargeSection, ExactStorageBody, ExactTablePages, GravelPage, InfiltrationPage, OnsitePage, appendixNo, gravelSection, onsiteSection, tableOffset, orificeLabel } from './ExactSections'
+import { ExactCharts, ExactMiniCharts, ExactDischargeSection, ExactStorageBody, ExactTablePages, GravelPage, InfiltrationPage, OnsitePage, appendixNo, gravelSection, onsiteSection, tableOffset, orificeLabel } from './ExactSections'
 
 // Noto Sans JP（publicディレクトリにバンドル）で日本語フォントを登録
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
@@ -182,6 +183,8 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const extra = (design ? 1 : 0) + (infiltration ? 1 : 0) + (onsite ? 1 : 0) + (gravel ? 1 : 0)
   const basinTitle = fr ? '2.1 流域条件及び許容放流量' : '2.1 流域条件及び設計堆砂量'
   const sec = (n: number) => `2.${n + extra}`
+  const chartTitle = `${sec(2)} ${exact ? 'ハイエトグラフ、ハイドログラフ及び水位・貯留量曲線' : 'ハイドログラフ及び貯留量曲線'}`
+  const levels = stageLevels({ structure: structureInput, design, exact })
 
   // 必要調節容量の計算過程表（20分刻み）
   const storageRows = coeff
@@ -245,17 +248,20 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         {exact && onsite && <View style={styles.tocRow}><Text style={styles.tocSection}>2.{onsiteSection(exact)} オンサイト貯留施設</Text><Text style={styles.tocPage}>{onsiteSection(exact) + 1}</Text></View>}
         {exact && gravel && <View style={styles.tocRow}><Text style={styles.tocSection}>2.{gravelSection(exact)} 砕石空隙貯留浸透施設</Text><Text style={styles.tocPage}>{gravelSection(exact) + 1}</Text></View>}
         <View style={styles.tocRow}><Text style={styles.tocSection}>{sec(1)} 必要調節容量</Text><Text style={styles.tocPage}>{2 + extra}</Text></View>
-        <View style={styles.tocRow}><Text style={styles.tocSection}>{sec(2)} ハイドログラフ及び貯留量曲線</Text><Text style={styles.tocPage}>{3 + extra}</Text></View>
+        <View style={styles.tocRow}><Text style={styles.tocSection}>{chartTitle}</Text><Text style={styles.tocPage}>{3 + extra}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocChapter}>3章 貯留施設</Text><Text style={styles.tocPage}>{4 + extra}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>3.1 貯留施設の容量</Text><Text style={styles.tocPage}>{4 + extra}</Text></View>
-        <View style={styles.tocRow}><Text style={styles.tocChapter}>4章 放流施設</Text><Text style={styles.tocPage}>{5 + extra}</Text></View>
-        <View style={styles.tocRow}><Text style={styles.tocSection}>4.1 放流量計算</Text><Text style={styles.tocPage}>{5 + extra}</Text></View>
-        {design && <View style={styles.tocRow}><Text style={styles.tocSection}>{fr ? '4.2 余水吐及び天端高' : '4.2 余水吐、余裕高及び法面勾配'}</Text><Text style={styles.tocPage}>{5 + extra + split}</Text></View>}
-        {outlet && <View style={styles.tocRow}><Text style={styles.tocSection}>4.3 放流管</Text><Text style={styles.tocPage}>{5 + extra + split}</Text></View>}
-        <View style={styles.tocRow}><Text style={styles.tocChapter}>5章 総括表</Text><Text style={styles.tocPage}>{6 + extra + split}</Text></View>
-        {exact && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表 貯留追跡計算結果</Text><Text style={styles.tocPage}>{7 + extra + split}</Text></View>}
-        {exact && onsite && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表2 オンサイト貯留施設の貯留追跡計算結果</Text><Text style={styles.tocPage}>{7 + extra + split + tableOffset(exact, 'onsite')}</Text></View>}
-        {exact && gravel && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表{appendixNo(exact, 'gravel')} 砕石空隙貯留浸透施設の貯留追跡計算結果</Text><Text style={styles.tocPage}>{7 + extra + split + tableOffset(exact, 'gravel')}</Text></View>}
+        <View style={styles.tocRow}><Text style={styles.tocSection}>3.2 水位－面積曲線及び水位－容量曲線</Text><Text style={styles.tocPage}>{5 + extra}</Text></View>
+        <View style={styles.tocRow}><Text style={styles.tocChapter}>4章 放流施設</Text><Text style={styles.tocPage}>{6 + extra}</Text></View>
+        <View style={styles.tocRow}><Text style={styles.tocSection}>4.1 放流量計算</Text><Text style={styles.tocPage}>{6 + extra}</Text></View>
+        {design && <View style={styles.tocRow}><Text style={styles.tocSection}>{fr ? '4.2 余水吐及び天端高' : '4.2 余水吐、余裕高及び法面勾配'}</Text><Text style={styles.tocPage}>{6 + extra + split}</Text></View>}
+        {outlet && <View style={styles.tocRow}><Text style={styles.tocSection}>4.3 放流管</Text><Text style={styles.tocPage}>{6 + extra + split}</Text></View>}
+        <View style={styles.tocRow}><Text style={styles.tocChapter}>5章 総括表</Text><Text style={styles.tocPage}>{7 + extra + split}</Text></View>
+        <View style={styles.tocRow}><Text style={styles.tocSection}>5.1 設計値の一覧</Text><Text style={styles.tocPage}>{7 + extra + split}</Text></View>
+        <View style={styles.tocRow}><Text style={styles.tocSection}>5.2 計算結果のまとめ</Text><Text style={styles.tocPage}>{8 + extra + split}</Text></View>
+        {exact && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表 貯留追跡計算結果</Text><Text style={styles.tocPage}>{9 + extra + split}</Text></View>}
+        {exact && onsite && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表2 オンサイト貯留施設の貯留追跡計算結果</Text><Text style={styles.tocPage}>{9 + extra + split + tableOffset(exact, 'onsite')}</Text></View>}
+        {exact && gravel && <View style={styles.tocRow}><Text style={styles.tocChapter}>付表{appendixNo(exact, 'gravel')} 砕石空隙貯留浸透施設の貯留追跡計算結果</Text><Text style={styles.tocPage}>{9 + extra + split + tableOffset(exact, 'gravel')}</Text></View>}
       </Page>
 
       {/* ============ 1章 設計条件 ============ */}
@@ -291,10 +297,10 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
       )}
       {general && exact && infiltration && <InfiltrationPage general={general} exact={exact} pageNo={3} />}
       {general && exact && onsite && (
-        <OnsitePage general={general} exact={exact} pageNo={onsiteSection(exact) + 1} appendixPage={7 + extra + split + tableOffset(exact, 'onsite')} />
+        <OnsitePage general={general} exact={exact} pageNo={onsiteSection(exact) + 1} appendixPage={9 + extra + split + tableOffset(exact, 'onsite')} />
       )}
       {general && exact && gravel && (
-        <GravelPage general={general} exact={exact} pageNo={gravelSection(exact) + 1} appendixPage={7 + extra + split + tableOffset(exact, 'gravel')} />
+        <GravelPage general={general} exact={exact} pageNo={gravelSection(exact) + 1} appendixPage={9 + extra + split + tableOffset(exact, 'gravel')} />
       )}
       <Page size="A4" style={styles.page}>
         <PageChrome pageNo={2 + extra} />
@@ -338,7 +344,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
 
         {general && exact ? (
           <ExactStorageBody general={general} exact={exact}
-            allowableDischargeM3s={basic.allowableDischargeM3s} appendixPage={7 + extra + split} />
+            allowableDischargeM3s={basic.allowableDischargeM3s} appendixPage={9 + extra + split} />
         ) : (
           <>
             <Text style={styles.clause}>3) 必要調節容量</Text>
@@ -395,11 +401,11 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
       {/* ============ 2.2 ハイドログラフ・貯留量曲線 ============ */}
       <Page size="A4" style={styles.page}>
         <PageChrome pageNo={3 + extra} />
-        <Text style={styles.sectionTitle}>{sec(2)} ハイドログラフ及び貯留量曲線</Text>
+        <Text style={styles.sectionTitle}>{chartTitle}</Text>
 
         {!exact && <Text style={styles.clause}>1) 流入量曲線（ハイドログラフ）</Text>}
         {general && exact ? (
-          <ExactCharts general={general} exact={exact} allowableDischargeM3s={basic.allowableDischargeM3s} />
+          <ExactCharts general={general} exact={exact} allowableDischargeM3s={basic.allowableDischargeM3s} waterDepthM={structureInput.waterDepthM} />
         ) : curveRows.length > 0 ? (
           <>
             <XYChart
@@ -533,9 +539,11 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         )}
       </Page>
 
+      <StageCurvePage structure={structureInput} levels={levels} pageNo={5 + extra} />
+
       {/* ============ 4章 放流施設 ============ */}
       <Page size="A4" style={styles.page}>
-        <PageChrome pageNo={5 + extra} />
+        <PageChrome pageNo={6 + extra} />
         <Text style={styles.chapterTitle}>4章 放流施設</Text>
         <Text style={styles.sectionTitle}>4.1 放流量計算</Text>
 
@@ -611,16 +619,16 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
       </Page>
       {split > 0 && (
         <Page size="A4" style={styles.page}>
-          <PageChrome pageNo={6 + extra} />
+          <PageChrome pageNo={7 + extra} />
           {structureSection}
         </Page>
       )}
 
       {/* ============ 5章 総括表 ============ */}
       <Page size="A4" style={styles.page}>
-        <PageChrome pageNo={6 + extra + split} />
+        <PageChrome pageNo={7 + extra + split} />
         <Text style={styles.chapterTitle}>5章 総括表</Text>
-        <Text style={styles.sectionTitle}>5.1 {basic.projectName || '（案件名未入力）'}</Text>
+        <Text style={styles.sectionTitle}>5.1 設計値の一覧　{basic.projectName || '（案件名未入力）'}</Text>
 
         <View style={styles.table}>
           <ItemHeader />
@@ -694,7 +702,49 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           {outlet && <ItemRow item="放流管の内径" unit="mm" value={String(outlet.diameterMm)} note={`${outlet.ok ? 'OK' : 'NG'}　必要な内径 ${f3(outlet.requiredM)} m`} last />}
         </View>
       </Page>
-      {exact && <ExactTablePages exact={exact} firstPage={7 + extra + split} />}
+      <SummaryPage
+        pageNo={8 + extra + split} title={basic.projectName || '（案件名未入力）'}
+        inputs={[
+          ['適用基準', basisTitle],
+          ['地域 / 確率年', `${prefectureName} ${region?.name ?? ''} / 1/${basic.returnPeriodYears}年`],
+          ['降雨強度式', coeff ? `${coeff.a.toFixed(1)} / (t^${coeff.n.toFixed(4)} + ${coeff.b.toFixed(1)})` : '－'],
+          ['流域面積 A', `${f3(basic.basinAreaHa)} ha`],
+          ['流出率 f', f3(runoffC)],
+          ['洪水到達時間', `${f1(hydrologyInput.concentrationTimeMin)} min`],
+          ['許容放流量 Qa', `${f3(basic.allowableDischargeM3s)} m³/s`],
+          ['池の形状', `${shapeLabel}　B ${f2(structureInput.bottomWidthM)} × L ${f2(structureInput.poolLengthM)} m${structureInput.shape === 'rectangular' ? '' : `　1:${structureInput.slopeRatio}`}`],
+          ['設計水深 / 余裕高', `${f2(structureInput.waterDepthM)} m / ${f2(structureInput.freeboardM)} m`],
+          ['放流施設', exact?.orifice ? `オリフィス ${f3(exact.orifice.widthM)} × ${f3(exact.orifice.heightM)}（${exact.orifice.count}個）` : dischargeTypeLabel],
+        ]}
+        results={[
+          ['最大流入量', exact ? `${f3(exact.peakInflowM3s)} m³/s` : hydrologyResult ? `${f3(hydrologyResult.peakFlowM3s)} m³/s` : '－'],
+          ['最大放流量', dischargeResult ? `${f3(dischargeResult.totalDischargeM3s)} m³/s` : '－'],
+          ['洪水調節容量 Vf', design ? `${fi(design.floodStorageM3)} m³` : '－'],
+          ['設計堆砂量 Vs', design ? `${fi(design.sedimentM3)} m³` : '－'],
+          ['必要貯留量 V', hydrologyResult ? `${fi(hydrologyResult.requiredStorageM3)} m³` : '－'],
+          ["貯留容量 V'", structureResult ? `${fi(structureResult.actualVolumeM3)} m³` : '－'],
+          ['余水吐設計流量', design?.spillway ? `${f3(design.spillway.dischargeM3s)} m³/s` : '－'],
+          ...(outlet ? [['放流管の内径', `${outlet.diameterMm} mm`] as [string, string]] : []),
+        ]}
+        checks={[
+          ['貯留容量', structureResult ? (structureResult.isCapacityOk ? 'OK' : 'NG') : '－'],
+          ...(exact?.orifice ? [['最高水位', exact.highWaterDepthM <= structureInput.waterDepthM + 0.005 ? 'OK' : 'NG'] as [string, string]] : []),
+          ['放流量', dischargeResult ? (dischargeResult.isDischargeOk ? 'OK' : 'NG') : '－'],
+          ...(fr ? [['天端高', structureInput.freeboardM >= fr.requiredFreeboardM - 1e-9 ? 'OK' : 'NG'] as [string, string]] : []),
+          ...(general ? [
+            ['余裕高', CHECK_LABELS[general.checks.freeboard.status]], ['法面勾配', CHECK_LABELS[general.checks.slope.status]],
+          ] as [string, string][] : []),
+          ...(outlet ? [['放流管', outlet.ok ? 'OK' : 'NG'] as [string, string]] : []),
+        ]}
+        structure={structureInput} levels={levels}
+        chart={(width) => general && exact
+          ? <ExactMiniCharts general={general} exact={exact} waterDepthM={structureInput.waterDepthM} width={width} />
+          : curveRows.length > 0 ? (
+            <XYChart width={width} height={250} xMax={tMax} xStep={tMax / 3} xLabel="継続時間 t (min)" yLabel="必要調節容量 V (m³)" yFmt={(v) => Math.round(v).toLocaleString()}
+              series={[{ label: 'V(t)', points: curveRows.map(({ t, v }) => ({ x: t, y: v })) }]} legendPos="tl" />
+          ) : null}
+      />
+      {exact && <ExactTablePages exact={exact} firstPage={9 + extra + split} />}
     </Document>
   )
 }

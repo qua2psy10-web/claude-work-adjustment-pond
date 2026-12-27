@@ -20,6 +20,22 @@ export function calcPoolVolume(params: PoolVolumeParams): number {
   return crossSectionArea * poolLengthM
 }
 
+// 水深 h のときの水面積。容量の式と同じく、長さ方向の端は鉛直とする
+export function calcPoolArea({ shape, bottomWidthM, poolLengthM, slopeRatio, waterDepthM }: PoolVolumeParams): number {
+  return (bottomWidthM + (shape === 'rectangular' ? 0 : 2 * slopeRatio * waterDepthM)) * poolLengthM
+}
+
+// 容量が volumeM3 になる水深。池の寸法が未入力で求まらないときは null
+export function depthForVolume(pool: Omit<PoolVolumeParams, 'waterDepthM'>, volumeM3: number): number | null {
+  const { shape, bottomWidthM: b, poolLengthM, slopeRatio } = pool
+  if (volumeM3 <= 0) return 0
+  if (poolLengthM <= 0) return null
+  const area = volumeM3 / poolLengthM          // 断面積 = b h + n h²
+  const n = shape === 'rectangular' ? 0 : slopeRatio
+  if (n <= 0) return b > 0 ? area / b : null
+  return (Math.sqrt(b * b + 4 * n * area) - b) / (2 * n)
+}
+
 interface StructureInputCalc {
   shape: PoolShape
   bottomWidthM: number

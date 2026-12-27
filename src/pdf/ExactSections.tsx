@@ -3,7 +3,8 @@ import type { ReactNode } from 'react'
 import type { ExactResult, GeneralDesign } from '../calc/general'
 import type { RoutingRow } from '../calc/routing'
 import { ItemHeader, ItemRow, PageChrome, styles } from './PondReportPDF'
-import { XYChart } from './charts'
+import { TimePanels, XYChart, type TimePanel } from './charts'
+import { niceScale } from './chartLayout'
 import { GRAVEL_CLOGGING_DIVISOR, GRAVEL_POROSITY, GRAVEL_SAFETY } from '../calc/gravel'
 import { CLOGGING_FACTOR, FACILITY_TYPES } from '../calc/infiltration'
 
@@ -356,41 +357,67 @@ export function GravelPage({ general, exact, pageNo, appendixPage }: {
   )
 }
 
-// ハイドログラフ・貯留量の時間変化
-export function ExactCharts({ general, exact, allowableDischargeM3s }: {
-  general: GeneralDesign; exact: ExactResult; allowableDischargeM3s: number
-}) {
-  const { rows, maxTimeMin } = exact.routing
-  const xMax = 2880
-  const pts = rows.filter((r) => r.t <= xMax)
+const TIME_MAX = 2880
+
+// 雨量・流量・水位・貯留量の時間変化（水位は池底から）
+function timePanels(general: GeneralDesign, exact: ExactResult, waterDepthM: number) {
+  const { rain, routing, concentrationTimeMin: tc, sedimentDepthM: bed } = exact
+  const pts = routing.rows.filter((r) => r.t <= TIME_MAX)
+  const peakAt = pts.reduce((a, b) => (b.inflowM3s > a.inflowM3s ? b : a)).t
+  const maxRain = rain[rain.length - 1]
   const vf = general.result.floodStorageM3
+  const rainPanel: TimePanel = {
+    yLabel: '降雨強度 r (mm/hr)', yFmt: (v) => String(Math.round(v)), inverted: true,
+    series: [{ label: 'r', points: [{ x: 0, y: 0 }, ...rain.flatMap((r, i) => [{ x: i * tc, y: r }, { x: (i + 1) * tc, y: r }]), { x: rain.length * tc, y: 0 }] }],
+    marker: { x: rain.length * tc, y: maxRain, label: `最大 ${f1(maxRain)} mm/hr` },
+  }
+  const flowPanel: TimePanel = {
+    yLabel: '流量 Q (m³/s)', yFmt: f2,
+    series: [
+      { label: '流入量 Qi', points: pts.map((r) => ({ x: r.t, y: r.inflowM3s })) },
+      { label: '放流量 Qo', points: pts.map((r) => ({ x: r.t, y: r.outflowM3s })), dashed: true },
+    ],
+    marker: { x: peakAt, y: exact.peakInflowM3s, label: `Qi 最大 ${f3(exact.peakInflowM3s)} m³/s` },
+  }
+  // 敷高が低く線の下に文字が入らないときは、曲線と重ならないよう軸名に添える
+  const bedLabel = `オリフィス敷高（設計堆砂面） ${f2(bed)} m`
+  const roomBelow = bed > niceScale(Math.max(waterDepthM, exact.highWaterDepthM)).max * 0.14
+  const levelPanel: TimePanel = {
+    yLabel: `水位 H (m)　池底から${roomBelow ? '' : `　　${bedLabel}`}`, yFmt: f1,
+    series: [{ label: 'H', points: pts.map((r) => ({ x: r.t, y: bed + r.depthM })) }],
+    levels: [
+      { y: waterDepthM, label: `設計水深 ${f2(waterDepthM)} m` },
+      { y: bed, label: roomBelow ? bedLabel : '', below: true },
+    ],
+    marker: { x: routing.maxTimeMin, y: exact.highWaterDepthM, label: `最高水位 ${f2(exact.highWaterDepthM)} m` },
+  }
+  const volumePanel: TimePanel = {
+    yLabel: '貯留量 V (m³)　堆砂量を除く', yFmt: (v) => Math.round(v).toLocaleString(),
+    series: [{ label: 'V', points: pts.map((r) => ({ x: r.t, y: r.volumeM3 })) }],
+    marker: { x: routing.maxTimeMin, y: vf, label: `Vmax = ${vf.toLocaleString()} m³ (t = ${fi(routing.maxTimeMin)} min)` },
+  }
+  return exact.orifice ? { rainPanel, flowPanel, levelPanel, volumePanel } : { rainPanel, flowPanel }
+}
+
+export function ExactCharts({ general, exact, allowableDischargeM3s, waterDepthM }: {
+  general: GeneralDesign; exact: ExactResult; allowableDischargeM3s: number; waterDepthM: number
+}) {
   return (
     <>
-      <Text style={styles.clause}>1) 流入量及び放流量（ハイドログラフ）</Text>
-      <XYChart
-        xMax={xMax} xStep={360} xLabel="時刻 t (min)" yLabel="流量 (m³/s)" yFmt={(v) => v.toFixed(2)}
-        series={[
-          { label: '流入量 Qi', points: pts.map((r) => ({ x: r.t, y: r.inflowM3s })) },
-          { label: '放流量 Qo', points: pts.map((r) => ({ x: r.t, y: r.outflowM3s })), dashed: true },
-        ]}
-        legendPos="tr"
-      />
-      <Text style={[styles.calcLine, { marginLeft: 14, marginBottom: 8 }]}>
+      <TimePanels panels={Object.values(timePanels(general, exact, waterDepthM))} panelHeight={154} xMax={TIME_MAX} xStep={360} xLabel="時刻 t (min)" />
+      <Text style={[styles.calcLine, { marginLeft: 14, marginTop: 4 }]}>
         最大放流量 {f3(exact.routing.maxOutflowM3s)} (m³/s)　　許容放流量 Qa = {f3(allowableDischargeM3s)} (m³/s)
       </Text>
-      {exact.orifice && (
-        <>
-          <Text style={styles.clause}>2) 貯留量の時間変化</Text>
-          <XYChart
-            xMax={xMax} xStep={360} xLabel="時刻 t (min)" yLabel="貯留量 (m³)" yFmt={(v) => Math.round(v).toLocaleString()}
-            series={[{ label: '貯留量 V(t)', points: pts.map((r) => ({ x: r.t, y: r.volumeM3 })) }]}
-            marker={{ x: maxTimeMin, y: vf, label: `Vmax = ${vf.toLocaleString()} m³ (t = ${fi(maxTimeMin)} min)` }}
-            legendPos="tl"
-          />
-        </>
-      )}
     </>
   )
+}
+
+// まとめページ用の小さいグラフ（雨量・流量・水位）
+export function ExactMiniCharts({ general, exact, waterDepthM, width }: {
+  general: GeneralDesign; exact: ExactResult; waterDepthM: number; width: number
+}) {
+  const { rainPanel, flowPanel, levelPanel } = timePanels(general, exact, waterDepthM)
+  return <TimePanels panels={[rainPanel, flowPanel, ...(levelPanel ? [levelPanel] : [])]} width={width} panelHeight={92} xMax={TIME_MAX} xStep={720} xLabel="時刻 t (min)" />
 }
 
 // 4.1 放流量計算
