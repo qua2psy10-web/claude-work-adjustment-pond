@@ -2,6 +2,7 @@ import {
   MAX_LAND_USE, MAX_SECTIONS, MAX_TESTS, ONSITE_TYPE_LABELS, defaultChibaForms, newLandUse, newSection, newTest,
 } from './calc/chibaForms'
 import { defaultForestInput } from './calc/forest'
+import { MAX_FLOOD_POINTS, newFloodPoint } from './calc/forestFlood'
 import { MAX_EXTRA_PERIODS, defaultGeneralInput, type PeriodAllowable } from './calc/general'
 import { MAX_UPPER_ORIFICES, ORIFICE_SHAPE_LABELS, newUpperOrifice } from './calc/orifice'
 import { defaultOutletInput } from './calc/outlet'
@@ -78,6 +79,7 @@ const CHOICES: Record<string, readonly string[]> = {
 // 行数の決まっていない表。1行の初期値と行数の上限
 const LISTS: Record<string, { row: () => object; max: number }> = {
   'generalInput.upperOrifices': { row: newUpperOrifice, max: MAX_UPPER_ORIFICES },
+  'forestInput.floodPoints': { row: newFloodPoint, max: MAX_FLOOD_POINTS },
   'formsInput.landUse': { row: newLandUse, max: MAX_LAND_USE },
   'formsInput.sections': { row: newSection, max: MAX_SECTIONS },
   'formsInput.tests': { row: newTest, max: MAX_TESTS },

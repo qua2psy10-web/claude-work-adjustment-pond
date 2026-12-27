@@ -16,7 +16,7 @@ import type { ProjectDrawings } from '../drawings'
 import { XYChart } from './charts'
 import { StageCurvePage, SummaryPage } from './SummarySections'
 import { DrawingPages, DrawingPdf } from './DrawingPages'
-import { ForestBasinPage, ForestSpillwaySection } from './ForestSections'
+import { FLOOD_TITLE, ForestBasinPage, ForestFloodPage, ForestReleaseSection, ForestSpillwaySection } from './ForestSections'
 import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
 import { orificeSize } from '../calc/orifice'
 import { ExactCharts, ExactMiniCharts, ExactDischargeSection, ExactStorageBody, PeriodsPage, GravelPage, InfiltrationPage, OnsitePage, AppendixPages, appendixTables, gravelSection, onsiteSection, orificeRows, orificeTypeLabel } from './ExactSections'
@@ -178,19 +178,27 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const tMax = hydrologyResult && hydrologyResult.criticalDurationMin > 360 ? 1440 : 360
   // 洪水調節容量（堆砂量を除く値）
   const floodStorageM3 = design?.floodStorageM3 ?? 0
-  const noControl = hydrologyResult !== null && floodStorageM3 === 0
+  const noControl = hydrologyResult !== null && (fr?.planStorageM3 ?? floodStorageM3) === 0
   // 条件が入力済みなら 2.1 流域条件のページが加わる
   const infiltration = exact?.infiltration ?? null
   const onsite = exact?.onsite ?? null
   const gravel = exact?.gravel ?? null
   // 浸透施設・オンサイト貯留施設・砕石空隙貯留浸透施設を見込む場合は、それぞれの節（1ページ）が 2.1 の後に加わる
-  const extra = (design ? 1 : 0) + (infiltration ? 1 : 0) + (onsite ? 1 : 0) + (gravel ? 1 : 0)
+  const flood = fr?.flood ?? null                    // 水害の防止（2.2 の1ページが加わる）
+  const release = dischargeResult?.flood?.release ?? null
+  const extra = (design ? 1 : 0) + (flood ? 1 : 0) + (infiltration ? 1 : 0) + (onsite ? 1 : 0) + (gravel ? 1 : 0)
   const basinTitle = fr ? '2.1 流域条件及び許容放流量' : '2.1 流域条件及び設計堆砂量'
   const sec = (n: number) => `2.${n + extra}`
   const chartTitle = `${sec(2)} ${exact ? 'ハイエトグラフ、ハイドログラフ及び水位・貯留量曲線' : 'ハイドログラフ及び貯留量曲線'}`
   // 短い確率年でも判定する場合は、その節（1ページ）がグラフの後に加わる
   const periods = exact && exact.periods.length > 1 ? 1 : 0
-  const extraPeriods = exact?.periods.slice(1) ?? []
+  const extraPeriods = exact
+    ? exact.periods.slice(1).map((x) => ({ ...x, outflowM3s: x.routing.maxOutflowM3s }))
+    : (flood?.conditions.slice(1) ?? []).map((c) => ({
+        ...c, outflowM3s: release?.checks.find((x) => x.condition.returnPeriodYears === c.returnPeriodYears)?.outflowM3s,
+      }))
+  // 計画確率年の洪水調節容量。水害の防止では n 年確率の容量のほうが大きいことがある
+  const planStorageM3 = fr?.planStorageM3 ?? floodStorageM3
   const periodsTitle = `${sec(3)} 確率年ごとの放流量`
   const { levels } = drawings
 
@@ -223,13 +231,18 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const hasOrifice = !exact && (dischargeInput.type === 'orifice' || dischargeInput.type === 'both')
   const hasWeir = !exact && (dischargeInput.type === 'weir' || dischargeInput.type === 'both')
   // 両方の放流設備や放流管を計算すると 4章が長くなるため、4.2 以降を次のページに分ける
-  const split = design && ((hasOrifice && hasWeir) || (outlet && !exact) || (outlet && exact && (exact.orifices.length > 1 || periods > 0))) ? 1 : 0
+  const split = design && ((hasOrifice && hasWeir) || release || (outlet && !exact) || (outlet && exact && (exact.orifices.length > 1 || periods > 0))) ? 1 : 0
   const appendix = general && exact ? appendixTables(general, exact, 11 + extra + periods + split) : []
   const refOf = (key: string) => appendix.find((t) => t.key === key)?.ref ?? ''
   const spillwaySection = forest
     ? <ForestSpillwaySection forest={forest} freeboardM={structureInput.freeboardM} />
     : general ? <GeneralStructureSection general={general} /> : null
   const structureSection = <>{spillwaySection}{outlet && <OutletSection outlet={outlet} />}</>
+  const designDepthOk = dischargeResult?.flood?.designDepthOk ?? dischargeResult?.isDischargeOk
+  // 両方の放流設備では 4.1 が長いため、次のページの先頭に置く
+  const releaseSection = release && (
+    <ForestReleaseSection release={release} waterDepthM={structureInput.waterDepthM} no={hasOrifice && hasWeir ? 4 : 3} />
+  )
   const orificeArea = Math.PI * Math.pow(dischargeInput.orificeDiameterM / 2, 2)
   const weirHead = structureInput.waterDepthM * 0.1
 
@@ -254,6 +267,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <View style={styles.tocRow}><Text style={styles.tocSection}>1.2 基本条件</Text><Text style={styles.tocPage}>1</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocChapter}>2章 流域</Text><Text style={styles.tocPage}>2</Text></View>
         {design && <View style={styles.tocRow}><Text style={styles.tocSection}>{basinTitle}</Text><Text style={styles.tocPage}>2</Text></View>}
+        {flood && <View style={styles.tocRow}><Text style={styles.tocSection}>{FLOOD_TITLE}</Text><Text style={styles.tocPage}>3</Text></View>}
         {infiltration && <View style={styles.tocRow}><Text style={styles.tocSection}>2.2 浸透施設</Text><Text style={styles.tocPage}>3</Text></View>}
         {exact && onsite && <View style={styles.tocRow}><Text style={styles.tocSection}>2.{onsiteSection(exact)} オンサイト貯留施設</Text><Text style={styles.tocPage}>{onsiteSection(exact) + 1}</Text></View>}
         {exact && gravel && <View style={styles.tocRow}><Text style={styles.tocSection}>2.{gravelSection(exact)} 砕石空隙貯留浸透施設</Text><Text style={styles.tocPage}>{gravelSection(exact) + 1}</Text></View>}
@@ -303,6 +317,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
 
       {/* ============ 2章 流域 ============ */}
       {forest && <ForestBasinPage forest={forest} notes={forestStandard.notes} pageNo={2} />}
+      {forest && flood && <ForestFloodPage forest={forest} flood={flood} planYears={basic.returnPeriodYears} pageNo={3} />}
       {general && (
         <GeneralBasinPage general={general} standard={generalStandard}
           allowableDischargeM3s={basic.allowableDischargeM3s} pageNo={2} />
@@ -392,7 +407,9 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
                     : `最大貯留量となる継続時間 t = ${hydrologyResult.criticalDurationMin} (min)`}
                 </Text>
                 <Text style={styles.calcLine}>
-                  ∴ 洪水調節容量 Vf = {fi(floodStorageM3)} (m³)
+                  {extraPeriods.length > 0 && !exact
+                    ? `∴ 洪水調節容量 Vf = ${fi(floodStorageM3)} (m³)　（1/${basic.returnPeriodYears} 年確率 ${fi(planStorageM3)} (m³) と n 年確率の大きい値。2.2 による）`
+                    : `∴ 洪水調節容量 Vf = ${fi(floodStorageM3)} (m³)`}
                 </Text>
                 {design && (
                   <>
@@ -452,14 +469,14 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
               ]}
               marker={hydrologyResult && !noControl ? {
                 x: hydrologyResult.criticalDurationMin,
-                y: floodStorageM3,
-                label: `Vmax = ${fi(floodStorageM3)} m³ (t = ${hydrologyResult.criticalDurationMin} min)`,
+                y: planStorageM3,
+                label: `Vmax = ${fi(planStorageM3)} m³ (t = ${hydrologyResult.criticalDurationMin} min)`,
               } : undefined}
               legendPos={hydrologyResult && hydrologyResult.criticalDurationMin < tMax * 0.4 ? 'tr' : 'tl'}
             />
             {hydrologyResult && !noControl && (
               <Text style={[styles.calcLine, { marginLeft: 14 }]}>
-                貯留量 V(t) は継続時間 t = {hydrologyResult.criticalDurationMin} (min) で最大となり、{`洪水調節容量 Vf = ${fi(floodStorageM3)} (m³) を得る。`}
+                貯留量 V(t) は継続時間 t = {hydrologyResult.criticalDurationMin} (min) で最大となり、{`洪水調節容量 ${planStorageM3 === floodStorageM3 ? 'Vf' : `（1/${basic.returnPeriodYears} 年確率）`} = ${fi(planStorageM3)} (m³) を得る。`}
               </Text>
             )}
           </>
@@ -609,18 +626,19 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
               <ItemRow
                 item="放流量の判定"
                 unit="－"
-                value={dischargeResult.isDischargeOk ? 'OK' : 'NG'}
-                note={`Q = ${f3(dischargeResult.totalDischargeM3s)} ${dischargeResult.isDischargeOk ? '≤' : '>'} Qa = ${f3(basic.allowableDischargeM3s)}`}
+                value={designDepthOk ? 'OK' : 'NG'}
+                note={`Q = ${f3(dischargeResult.totalDischargeM3s)} ${designDepthOk ? '≤' : '>'} Qa = ${f3(basic.allowableDischargeM3s)}`}
                 last
               />
             </View>
             <View style={styles.calcBlock}>
               <Text style={styles.calcLine}>
-                {dischargeResult.isDischargeOk
+                {designDepthOk
                   ? '∴ 放流量は許容放流量以下である。'
                   : '∴ 放流量が許容放流量を超過している。放流施設の見直しが必要である。'}
               </Text>
             </View>
+            {release && !(hasOrifice && hasWeir) && releaseSection}
           </>
         ) : (
           <Text style={styles.clause}>※ 放流設備設計未完了</Text>
@@ -630,6 +648,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
       {split > 0 && (
         <Page size="A4" style={styles.page}>
           <PageChrome pageNo={7 + extra + periods} />
+          {hasOrifice && hasWeir && releaseSection}
           {structureSection}
         </Page>
       )}
@@ -666,7 +685,8 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
               note={`${[infiltration && '浸透施設', onsite && 'オンサイト貯留', gravel && '砕石空隙貯留'].filter(Boolean).join('・')}の効果を見込む`} />
           )}
           <ItemRow item={exact ? '最高水位となる時刻' : '臨界継続時間'} unit="min" value={hydrologyResult ? String(hydrologyResult.criticalDurationMin) : '－'} />
-          <ItemRow item="必要貯留量 V（堆砂量を含む）" unit="m³" value={hydrologyResult ? fi(hydrologyResult.requiredStorageM3) : '－'} />
+          <ItemRow item="必要貯留量 V（堆砂量を含む）" unit="m³" value={hydrologyResult ? fi(hydrologyResult.requiredStorageM3) : '－'}
+            note={planStorageM3 < floodStorageM3 ? 'n 年確率の容量で決まる（2.2）' : ''} />
           {design && <ItemRow item="　うち設計堆砂量 Vs" unit="m³" value={fi(design.sedimentM3)} />}
           <ItemRow item="断面形状" unit="－" value={shapeLabel} />
           <ItemRow item="池底幅 B" unit="m" value={f2(structureInput.bottomWidthM)} />
@@ -712,6 +732,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
             value={dischargeResult ? (dischargeResult.isDischargeOk ? 'OK' : 'NG') : '－'}
             note={!dischargeResult ? '' : exact && periods > 0
               ? `確率年ごとに判定（${sec(3)}）`
+              : release ? '確率年ごとに判定（4.1）'
               : `Q ${dischargeResult.isDischargeOk ? '≤' : '>'} Qa`}
             last={!outlet}
           />
@@ -739,7 +760,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         results={[
           ['最大流入量', exact ? `${f3(exact.peakInflowM3s)} m³/s` : hydrologyResult ? `${f3(hydrologyResult.peakFlowM3s)} m³/s` : '－'],
           ['最大放流量', dischargeResult ? `${f3(dischargeResult.totalDischargeM3s)} m³/s` : '－'],
-          ...extraPeriods.map((x): [string, string] => [`　〃 1/${x.returnPeriodYears}年`, `${f3(x.routing.maxOutflowM3s)} m³/s`]),
+          ...extraPeriods.map((x): [string, string] => [`　〃 1/${x.returnPeriodYears}年`, x.outflowM3s === undefined ? '－' : `${f3(x.outflowM3s)} m³/s`]),
           ['洪水調節容量 Vf', design ? `${fi(design.floodStorageM3)} m³` : '－'],
           ['設計堆砂量 Vs', design ? `${fi(design.sedimentM3)} m³` : '－'],
           ['必要貯留量 V', hydrologyResult ? `${fi(hydrologyResult.requiredStorageM3)} m³` : '－'],
@@ -750,6 +771,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         checks={[
           ['貯留容量', structureResult ? (structureResult.isCapacityOk ? 'OK' : 'NG') : '－'],
           ...(exact && exact.orifices.length > 0 ? [['最高水位', exact.highWaterDepthM <= structureInput.waterDepthM + 0.005 ? 'OK' : 'NG'] as [string, string]] : []),
+          ...(release ? [['最高水位', release.checks.every((c) => c.levelOk) ? 'OK' : 'NG'] as [string, string]] : []),
           ['放流量', dischargeResult ? (dischargeResult.isDischargeOk ? 'OK' : 'NG') : '－'],
           ...(fr ? [['天端高', structureInput.freeboardM >= fr.requiredFreeboardM - 1e-9 ? 'OK' : 'NG'] as [string, string]] : []),
           ...(general ? [

@@ -194,7 +194,7 @@ export function InfiltrationPage({ general, exact, pageNo }: { general: GeneralD
   )
 }
 
-function Grid({ heads, rows, weights }: { heads: string[]; rows: string[][]; weights?: number[] }) {
+export function Grid({ heads, rows, weights }: { heads: string[]; rows: string[][]; weights?: number[] }) {
   const last = heads.length - 1
   const width = (i: number) => (weights ? { flex: weights[i], paddingHorizontal: 4 } : {})
   return (

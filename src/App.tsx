@@ -14,7 +14,7 @@ import { ReportPreview } from './components/report/ReportPreview'
 import { prefectureStandards } from './standards/ibaraki'
 import { GENERAL_STANDARDS } from './standards/general'
 import { calcGeneral, checkGeneral, type GeneralDesign } from './calc/general'
-import { calcForest, type ForestDesign } from './calc/forest'
+import { calcForest, checkForestRelease, type ForestDesign } from './calc/forest'
 import { calcStructureResult } from './calc/structure'
 import { buildChibaForms } from './calc/chibaForms'
 import { calcOutlet } from './calc/outlet'
@@ -192,12 +192,13 @@ export default function App() {
     if (!structureResult) return null
     const exact = general?.result.exact
     if (exact) return exactDischargeResult(exact)
-    return calcDischargeResult({
+    const base = calcDischargeResult({
       ...state.dischargeInput,
       waterDepthM: structureResult.waterDepthM,
       allowableDischargeM3s: design.basic.allowableDischargeM3s,
     })
-  }, [state.dischargeInput, structureResult, general, design.basic.allowableDischargeM3s])
+    return forest ? checkForestRelease(base, forest.result, state.structureInput, state.dischargeInput) : base
+  }, [state.dischargeInput, state.structureInput, structureResult, forest, general, design.basic.allowableDischargeM3s])
 
   const hasOutlet = general !== null && GENERAL_STANDARDS[state.basic.prefecture].outletPipe
   const outlet = useMemo(() => {
@@ -268,6 +269,8 @@ export default function App() {
                   <ForestForm
                     value={state.forestInput}
                     prefecture={state.basic.prefecture}
+                    returnPeriodYears={state.basic.returnPeriodYears}
+                    availableReturnPeriods={standard.availableReturnPeriods}
                     result={forest?.result ?? null}
                     errors={forestErrors}
                     onChange={(forestInput) => setState((s) => ({ ...s, forestInput }))}

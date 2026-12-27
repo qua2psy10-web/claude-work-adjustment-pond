@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { autosave, defaultState, loadAutosave, parseProject, projectFileName, serializeProject } from './project'
 import { newFacility } from './calc/infiltration'
+import { newFloodPoint } from './calc/forestFlood'
 import { newUpperOrifice } from './calc/orifice'
 import type { AppState } from './types'
 
@@ -70,7 +71,19 @@ describe('案件ファイル', () => {
     expect(old.invalid).toEqual([])
   })
 
+  it('水害の防止の地点を復元し、項目のない以前のファイルは地点なしとして読む', () => {
+    const floodPoints = [{ name: '大橋地点', areaHa: 60, runoffC: 0.5, concentrationTimeMin: 30, capacityM3s: 7, returnPeriodYears: 0, required: true }]
+    const saved = edited((f) => { f.input.forestInput.floodPoints = floodPoints }).project!
+    expect(saved.state.forestInput.floodPoints).toEqual(floodPoints)
+    expect([saved.invalid, saved.missing]).toEqual([[], []])
+    const old = edited((f) => { delete f.input.forestInput.floodPoints }).project!
+    expect(old.state.forestInput.floodPoints).toEqual([])
+    expect(old.invalid).toEqual([])
+  })
+
   it.each<[string, (i: any) => void, string]>([
+    ['多すぎる下流の地点', (i) => { i.forestInput.floodPoints = Array(9).fill(newFloodPoint()) }, '林地開発許可基準の条件'],
+    ['壊れた下流の地点', (i) => { i.forestInput.floodPoints = [null] }, '林地開発許可基準の条件'],
     ['対応していない追加の確率年', (i) => { i.generalInput.extraPeriods = [{ returnPeriodYears: 7, allowableM3s: 1 }] }, '流域・調整池の条件'],
     ['負の追加の許容放流量', (i) => { i.generalInput.extraPeriods = [{ returnPeriodYears: 10, allowableM3s: -1 }] }, '流域・調整池の条件'],
     ['多すぎる追加の確率年', (i) => { i.generalInput.extraPeriods = Array(9).fill({ returnPeriodYears: 10, allowableM3s: 1 }) }, '流域・調整池の条件'],
