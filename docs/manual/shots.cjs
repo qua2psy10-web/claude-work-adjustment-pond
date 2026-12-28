@@ -1,0 +1,34 @@
+// 説明書の画面写真を撮る。先に npm run build と npx vite preview --port 4199 を実行しておく
+const {chromium}=require('playwright');const D=__dirname;const {U,field,tab,type,dump}=require('./lib.cjs');
+(async()=>{const b=await chromium.launch();const ctx=await b.newContext({viewport:{width:860,height:1500},deviceScaleFactor:2,acceptDownloads:true,timezoneId:'Asia/Tokyo',locale:'ja-JP'});
+const mk=async f=>{const p=await ctx.newPage();p.setDefaultTimeout(5000);await p.goto(U);if(f){await p.locator('input[type=file]').setInputFiles(`${D}/cases/${f}.json`);await p.waitForTimeout(200);await p.getByRole('button',{name:'閉じる'}).click()}return p};
+const badge=async(p,l,n)=>{const f=typeof l=='string'?field(p,l):l;await f.scrollIntoViewIfNeeded();const r=await f.boundingBox();const y=await p.evaluate(()=>scrollY);await p.evaluate(([x,y,n])=>{const d=document.createElement('div');d.className='bdg';d.textContent=n;d.style.cssText=`position:absolute;left:${x}px;top:${y}px;width:22px;height:22px;border-radius:12px;background:#c2410c;color:#fff;font:bold 14px/22px sans-serif;text-align:center;z-index:9`;document.body.append(d)},[r.x-23,r.y+y+(r.height-22)/2,n])};
+const shot=async(p,name,a,z,pad=14)=>{await p.evaluate(()=>document.activeElement?.blur());const y=await p.evaluate(()=>scrollY);const A=await a.boundingBox(),Z=await z.boundingBox();const card=await p.locator('main > div').last().boundingBox();
+await p.screenshot({path:`${D}/${name}.png`,fullPage:true,clip:{x:Math.max(0,card.x-4),y:Math.max(0,A.y+y-pad),width:card.width+8,height:Z.y+Z.height-A.y+2*pad}});await p.evaluate(()=>document.querySelectorAll('.bdg').forEach(e=>e.remove()))};
+const T=(p,t)=>p.getByText(t).first();
+const main=(async()=>{const p=await mk();
+await type(p,'案件名','練習用調整池');await type(p,'許容放流量 (m³/s)','0.05');await type(p,'開発する土地の面積 (ha)','2.0');
+await tab(p,2);await type(p,'到達時間 (分)','10');await tab(p,1);
+let i=1;for(const l of['案件名','適用基準','都道府県','計画確率年 (年)','降雨強度式の地域','許容放流量 (m³/s)','開発する土地の面積 (ha)','堆砂量の区分','調整池の形式'])await badge(p,l,i++);
+await badge(p,T(p,/^流域面積: 2.000/),i);
+await shot(p,'t1',p.locator('header'),T(p,/^流域面積: 2.000/).locator('xpath=..'),0);
+await tab(p,2);await badge(p,'到達時間 (分)',1);await badge(p,T(p,'必要貯留量 V'),2);await shot(p,'t2',p.getByRole('heading',{name:'水文計算'}),T(p,'臨界継続時間'));
+await tab(p,3);for(const [l,v] of[['池底幅 (m)','25'],['池長 (m)','40'],['設計水深 (m)','2'],['法面勾配 (1:n)','2'],['余裕高 (m)','0.6']])await type(p,l,v);
+await badge(p,T(p,/容量不足/),1);await shot(p,'t3ng',T(p,/容量不足/),T(p,'実容量'),18);
+await type(p,'池長 (m)','45');i=1;for(const l of['断面形状','池底幅 (m)','池長 (m)','設計水深 (m)','法面勾配 (1:n)','余裕高 (m)'])await badge(p,l,i++);await badge(p,T(p,/✓ 容量 OK/),i);
+await shot(p,'t3',p.getByRole('heading',{name:'構造設計'}),T(p,/^未確認　必要: 参考|参考/));console.log('t3',(await dump(p)).match(/✓ 容量[\s\S]*?水面幅\n.*/)?.[0].replace(/\n/g,' '));
+await tab(p,4);console.log('0.2',(await dump(p)).match(/✗.*[\s\S]*?範囲.*/)?.[0].replace(/\n/g,' ').slice(-300));
+await badge(p,T(p,/✗ 放流量超過/),1);await badge(p,T(p,/使える孔径の範囲/),2);await shot(p,'t4ng',p.getByRole('heading',{name:'放流設備設計'}),T(p,/使える孔径の範囲/));
+await type(p,'孔径 (m)','0.13');const x=await dump(p);console.log('0.13',x.match(/[✓✗] (放流|水位).*/)?.[0],x.match(/1\/30\t.*/)?.[0]);
+await badge(p,'設備種別',1);await badge(p,'孔径 (m)',2);await badge(p,'個数',3);await badge(p,T(p,/✓ 放流量 OK/),4);await shot(p,'t4',p.getByRole('heading',{name:'放流設備設計'}),T(p,/使える孔径の範囲/));
+await tab(p,5);await p.getByRole('button',{name:/PDFをダウンロード/}).waitFor({timeout:20000});await badge(p,T(p,'チェック状況'),1);await badge(p,p.getByRole('button',{name:/PDFをダウンロード/}),2);await shot(p,'t5',p.getByRole('heading',{name:'報告書出力'}),p.getByRole('button',{name:/PDFをダウンロード/}));
+const [d]=await Promise.all([p.waitForEvent('download',{timeout:20000}),p.getByRole('button',{name:/PDFをダウンロード/}).click()]);console.log(d.suggestedFilename());await d.saveAs(D+'/ex.pdf');
+const [e]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'ファイルに保存'}).click()]);console.log(e.suggestedFilename());await e.saveAs(D+'/ex.json');
+await tab(p,1);await shot(p,'bar',p.getByRole('button',{name:'新規'}),p.getByText(/自動で保存されます/));})();
+const chiba=(async()=>{const p=await mk('c-exact-trap-fill');await badge(p,'洪水調節容量の計算方法',1);await badge(p,'余水吐の越流幅 (m)',2);await shot(p,'c1',T(p,'洪水調節容量の計算方法'),T(p,/砕石空隙貯留浸透施設の効果/));
+await tab(p,4);await badge(p,'オリフィスの幅 b (m)',1);await badge(p,'管の勾配 1/n の n',2);await shot(p,'c4',p.getByRole('heading',{name:/放流設備設計/}),T(p,/^✓ 放流管の口径|流速/).locator('xpath=..'));
+await tab(p,6);await shot(p,'c6',T(p,/千葉県の様式（/),T(p,'開発前の地目別面積 (ha)'))})();
+const forest=(async()=>{const p=await mk('f-iba-trap-excavated-p0');await badge(p,'浸透能の区分',1);await badge(p,p.getByLabel('開発前 林地 面積'),2);await shot(p,'f1',T(p,'林地開発許可基準の条件'),T(p,/既定の係数は安全側/))})();
+const irr=(async()=>{const p=await mk('i-orifice-irre-excavated');await tab(p,3);await p.locator('main input').evaluateAll(()=>0);{const n=p.locator('main input[type=number], main input[inputmode]');for(let i=0;i<await n.count();i++)if((await n.nth(i).inputValue()).startsWith('3919'))await n.nth(i).fill('3920')}await shot(p,'i3',p.getByRole('heading',{name:'構造設計'}),T(p,/行を追加/))})();
+const ph=(async()=>{const c=await b.newContext({viewport:{width:390,height:720},deviceScaleFactor:2});const p=await c.newPage();await p.goto(U);await p.locator('input[type=file]').setInputFiles(`${D}/cases/i-orifice-trap-fill.json`);await p.waitForTimeout(200);await p.getByRole('button',{name:'閉じる'}).click();await tab(p,3);await p.waitForTimeout(200);await p.evaluate(()=>scrollTo(0,0));await p.screenshot({path:D+'/ph.png'})})();
+for(const [n,r] of Object.entries(await Promise.allSettled([main,chiba,forest,irr,ph])))if(r.reason)console.log(n,r.reason.message.slice(0,400));await b.close()})()

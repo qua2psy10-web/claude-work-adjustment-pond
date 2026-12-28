@@ -452,3 +452,10 @@ describe('不整形な池', () => {
     expect(screen.getByText(/設計水位（標高 12.00 m）が/)).toBeTruthy()
   })
 })
+
+it('使い方の説明書を別の画面で開くリンクがある', () => {
+  render(<App />)
+  const link = screen.getByText('使い方') as HTMLAnchorElement
+  expect(link.getAttribute('href')).toMatch(/manual\.pdf$/)
+  expect(link.target).toBe('_blank')
+})

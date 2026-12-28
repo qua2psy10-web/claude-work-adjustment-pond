@@ -254,8 +254,10 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <header className="bg-white shadow-sm px-4 sm:px-6 py-3">
+      <header className="bg-white shadow-sm px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
         <h1 className="text-base sm:text-lg font-bold text-gray-800">防災調整池 設計計算書作成システム</h1>
+        <a href={`${import.meta.env.BASE_URL}manual.pdf`} target="_blank" rel="noopener"
+          className="shrink-0 text-sm text-blue-600 underline pointer-coarse:min-h-11 pointer-coarse:inline-flex pointer-coarse:items-center">使い方</a>
       </header>
       <main className="max-w-5xl mx-auto py-3 sm:p-6">
         <ProjectBar
