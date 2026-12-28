@@ -66,10 +66,10 @@ export function checkRelease(p: {
   const { conditions, basin, sedimentM3, structure, discharge } = p
   if (!(conditions[0]?.allowableM3s > 0)) return null   // 許容放流量が未入力
   const H = structure.waterDepthM
-  const releaseAt = (h: number) => calcReleaseAt(discharge, H, h)
   const volumeAt = (waterDepthM: number) => calcPoolVolume({ ...structure, waterDepthM })
   const bottom = depthForVolume(structure, sedimentM3)
   if (bottom === null || !(H > 0)) return null
+  const releaseAt = (h: number) => calcReleaseAt(discharge, H, bottom, h)   // オリフィスの敷高は設計堆砂面
 
   // 池の幅か長さが未入力なら、水位が決まらない
   if (depthForVolume(structure, sedimentM3 + 1) === null) return null
@@ -95,7 +95,7 @@ export function checkRelease(p: {
   const limits = conditions.map((c, i) => {
     if (i > 0 && c.peakM3s <= c.allowableM3s) return Infinity   // 調節しなくても許容放流量以下
     const level = depthForVolume(structure, sedimentM3 + requiredVolume(c.coeff, basin, c.allowableM3s).volumeM3) ?? H
-    return largestOrificeDiameter(c.allowableM3s, i === 0 ? Math.max(H, level) : level, discharge.orificeCount)
+    return largestOrificeDiameter(c.allowableM3s, (i === 0 ? Math.max(H, level) : level) - bottom, discharge.orificeCount)
   })
 
   // 設計水深までの容量で足りる最小の放流量から、最小の孔径を求める
@@ -110,11 +110,12 @@ export function checkRelease(p: {
     }
     return hi
   })
-  const smallest = largestOrificeDiameter(Math.max(...flows), top, discharge.orificeCount)
+  const smallest = largestOrificeDiameter(Math.max(...flows), top - bottom, discharge.orificeCount)
+  const largest = Math.min(...limits)
   return {
     checks,
-    maxOrificeM: Math.floor(Math.min(...limits) * 1000 + 1e-6) / 1000,
-    minOrificeM: room > 0 ? Math.ceil(smallest * 1000 - 1e-6) / 1000 : null,
+    maxOrificeM: Number.isFinite(largest) ? Math.floor(largest * 1000 + 1e-6) / 1000 : null,
+    minOrificeM: room > 0 && Number.isFinite(smallest) ? Math.ceil(smallest * 1000 - 1e-6) / 1000 : null,
   }
 }
 

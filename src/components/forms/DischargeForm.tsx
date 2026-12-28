@@ -6,11 +6,12 @@ interface Props {
   value: DischargeInput
   result: DischargeCalcResult | null
   waterDepthM: number
+  orificeSillM: number
   allowableDischargeM3s: number
   onChange: (v: DischargeInput) => void
 }
 
-export function DischargeForm({ value, result, waterDepthM, allowableDischargeM3s, onChange }: Props) {
+export function DischargeForm({ value, result, waterDepthM, orificeSillM, allowableDischargeM3s, onChange }: Props) {
   const set = <K extends keyof DischargeInput>(key: K, v: DischargeInput[K]) =>
     onChange({ ...value, [key]: v })
 
@@ -47,8 +48,8 @@ export function DischargeForm({ value, result, waterDepthM, allowableDischargeM3
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">個数</label>
-                <input type="number" min={1} step={1} value={value.orificeCount}
-                  onChange={(e) => set('orificeCount', parseInt(e.target.value) || 1)}
+                <NumberInput aria-label="個数" min={1} step={1} value={value.orificeCount}
+                  onChange={(n) => set('orificeCount', Math.round(n) || 1)}
                   className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
               </div>
             </>
@@ -62,7 +63,10 @@ export function DischargeForm({ value, result, waterDepthM, allowableDischargeM3
             </div>
           )}
           <div className="text-sm text-gray-500 bg-gray-50 rounded p-3 space-y-1">
-            <div>設計水深: <strong>{waterDepthM} m</strong>（オリフィス水頭に使用）</div>
+            <div>設計水深: <strong>{waterDepthM} m</strong></div>
+            {value.type !== 'weir' && (
+              <div>オリフィス敷高（設計堆砂面、池底から）: <strong>{orificeSillM.toFixed(2)} m</strong></div>
+            )}
             <div>許容放流量: <strong>{Number(allowableDischargeM3s.toFixed(3))} m³/s</strong></div>
             {(value.type === 'weir' || value.type === 'both') && (
               <div className="text-xs text-amber-600">※ 越流水頭 = 設計水深 × 10%（堰天端を設計水位の90%位置と仮定）</div>
@@ -70,6 +74,9 @@ export function DischargeForm({ value, result, waterDepthM, allowableDischargeM3
           </div>
         </div>
         <div className="space-y-4">
+          {!result && (
+            <div className="text-sm text-gray-500 bg-gray-50 rounded p-4">①～③の入力（設計水深など）がそろうと、放流量を判定します。</div>
+          )}
           {result && (
             <div className={`rounded p-4 ${result.isDischargeOk ? 'bg-green-50' : 'bg-red-50'}`}>
               <div className={`text-sm font-semibold mb-3 ${result.isDischargeOk ? 'text-green-700' : 'text-red-600'}`}>

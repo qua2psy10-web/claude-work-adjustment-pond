@@ -211,7 +211,7 @@ export function parseProject(text: string): ParseResult {
     invalid.push('generalInput.sedimentOption')
   }
   const tc = state.hydrologyInput.concentrationTimeMin
-  if (tc < 1 || tc > 1440) {
+  if (tc < 0 || tc > 1440) {
     state.hydrologyInput.concentrationTimeMin = defaultState().hydrologyInput.concentrationTimeMin
     invalid.push('hydrologyInput.concentrationTimeMin')
   }

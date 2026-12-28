@@ -375,6 +375,40 @@ describe('孔径が小さすぎて池の容量が足りなくなる場合', () =
     expect(screen.getByText('✗ 放流量超過')).toBeTruthy()
   })
 
+  it('個数を消して打ち直せる', async () => {
+    await openState(() => {})
+    const count = screen.getByLabelText('個数') as HTMLInputElement
+    change(count, '')
+    expect(count.value).toBe('')
+    change(count, '2')
+    expect(count.value).toBe('2')
+  })
+
+  it('設計水深が 0 のときは、放流設備を判定しない', async () => {
+    await openState((s) => {
+      s.basic.allowableDischargeM3s = 0.2
+      s.generalInput.areas = { developed: 2 }
+      s.structureInput = { ...s.structureInput, bottomWidthM: 20, poolLengthM: 30, waterDepthM: 0 }
+    })
+    expect(screen.queryByText('✓ 放流量 OK')).toBeNull()
+    expect(screen.getByText(/設計水深など/)).toBeTruthy()
+  })
+
+  it('到達時間を消して打ち直せて、範囲外なら計算しない', async () => {
+    await openState((s) => { s.generalInput.areas = { developed: 2 } })
+    fireEvent.click(screen.getByText(/② 水文計算/))
+    const tc = screen.getByLabelText('到達時間 (分)') as HTMLInputElement
+    change(tc, '')
+    expect(tc.value).toBe('')
+    expect(screen.getByText(/1～360 分の範囲/)).toBeTruthy()
+    expect(screen.queryByText('必要貯留量 V')).toBeNull()
+    change(tc, '15')
+    expect(tc.value).toBe('15')
+    expect(screen.getByText('必要貯留量 V')).toBeTruthy()
+    change(tc, '3015')
+    expect(screen.queryByText('必要貯留量 V')).toBeNull()
+  })
+
   it('下流の地点がない林地開発で、水位超過とする', async () => {
     await openState((s) => {
       s.basic = { ...s.basic, basis: 'forest', prefecture: 'chiba', rainfallRegion: 'chiba', returnPeriodYears: 30 }

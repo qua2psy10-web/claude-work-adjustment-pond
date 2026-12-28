@@ -2,7 +2,7 @@ import {
   Document, Page, Text, View, StyleSheet, Font,
 } from '@react-pdf/renderer'
 import type { AppState, HydrologyResult } from '../types'
-import { calcPoolArea, type StructureCalcResult } from '../calc/structure'
+import { calcPoolArea, depthForVolume, type StructureCalcResult } from '../calc/structure'
 import { isIrregular, poolErrors, stageRows } from '../calc/stages'
 import type { DischargeCalcResult } from '../calc/discharge'
 import type { OutletResult } from '../calc/outlet'
@@ -255,6 +255,10 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
     <ReleaseSection release={release} waterDepthM={structureInput.waterDepthM} no={hasOrifice && hasWeir ? 4 : 3} />
   )
   const orificeArea = Math.PI * Math.pow(dischargeInput.orificeDiameterM / 2, 2)
+  const orificeSillM = (design && depthForVolume(structureInput, design.sedimentM3)) ?? 0
+  const orificeDepthM = structureInput.waterDepthM - orificeSillM
+  const orificeHeadM = orificeDepthM - dischargeInput.orificeDiameterM / 2
+  const fullFlow = orificeDepthM >= 1.8 * dischargeInput.orificeDiameterM
   const weirHead = structureInput.waterDepthM * 0.1
 
   return (
@@ -546,7 +550,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
               ) : (
                 <>
                   <Text style={styles.calcLine}>
-                    天端幅 T = B + 2 × n × h = {f2(structureInput.bottomWidthM)} + 2 × {structureInput.slopeRatio} × {f2(structureInput.waterDepthM)} = {f2(topWidthM)} (m)
+                    設計水位での水面幅 T = B + 2 × n × h = {f2(structureInput.bottomWidthM)} + 2 × {structureInput.slopeRatio} × {f2(structureInput.waterDepthM)} = {f2(topWidthM)} (m)
                   </Text>
                   <Text style={styles.calcLine}>
                     断面積 A = ( B + T ) / 2 × h = ( {f2(structureInput.bottomWidthM)} + {f2(topWidthM)} ) / 2 × {f2(structureInput.waterDepthM)} = {f2(((structureInput.bottomWidthM + topWidthM) / 2) * structureInput.waterDepthM)} (m²)
@@ -613,15 +617,26 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
               <>
                 <Text style={styles.clause}>1) オリフィス放流量</Text>
                 <View style={styles.calcBlock}>
-                  <Text style={styles.calcLine}>Q1 = C ・ A ・ √(2gH) × 個数　（C = 0.6）</Text>
-                  <Text style={styles.calcLine}>
-                    A = π/4 × D² = π/4 × {f3(dischargeInput.orificeDiameterM)}² = {orificeArea.toFixed(4)} (m²)
-                  </Text>
-                  <Text style={styles.calcLine}>H = {f2(structureInput.waterDepthM)} (m)</Text>
-                  <Text style={styles.calcLine}>
-                    Q1 = 0.6 × {orificeArea.toFixed(4)} × √(2 × 9.81 × {f2(structureInput.waterDepthM)}) × {dischargeInput.orificeCount}
-                  </Text>
-                  <Text style={styles.calcIndent}>= {f3(dischargeResult.orificeDischargeM3s)} (m³/s)</Text>
+                  <Text style={styles.calcLine}>{fullFlow ? 'Q1 = C ・ A ・ √(2gH) × 個数　（C = 0.6）' : '水深が 1.8D より浅いため、堰の式を円の幅で積分した式による。'}</Text>
+                  <Text style={styles.calcLine}>敷高 = 設計堆砂面（池底から） {f3(orificeSillM)} (m)</Text>
+                  {fullFlow ? (
+                    <>
+                      <Text style={styles.calcLine}>
+                        A = π/4 × D² = π/4 × {f3(dischargeInput.orificeDiameterM)}² = {orificeArea.toFixed(4)} (m²)
+                      </Text>
+                      <Text style={styles.calcLine}>
+                        H = h - 敷高 - D / 2 = {f3(structureInput.waterDepthM)} - {f3(orificeSillM)} - {f3(dischargeInput.orificeDiameterM)} / 2 = {f3(orificeHeadM)} (m)
+                      </Text>
+                      <Text style={styles.calcLine}>
+                        Q1 = 0.6 × {orificeArea.toFixed(4)} × √(2 × 9.81 × {f3(orificeHeadM)}) × {dischargeInput.orificeCount}
+                      </Text>
+                    </>
+                  ) : (
+                    <Text style={styles.calcLine}>
+                      敷高から設計水位までの水深 = {f3(structureInput.waterDepthM)} - {f3(orificeSillM)} = {f3(orificeDepthM)} (m)
+                    </Text>
+                  )}
+                  <Text style={styles.calcIndent}>{fullFlow ? '' : 'Q1 '}= {f3(dischargeResult.orificeDischargeM3s)} (m³/s)</Text>
                 </View>
               </>
             )}
@@ -630,7 +645,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
                 <Text style={styles.clause}>{hasOrifice ? '2)' : '1)'} 越流堰放流量</Text>
                 <View style={styles.calcBlock}>
                   <Text style={styles.calcLine}>Q2 = C ・ Lw ・ H^(3/2)　（C = 1.6）</Text>
-                  <Text style={styles.calcLine}>H = 0.1 × h = {f3(weirHead)} (m)</Text>
+                  <Text style={styles.calcLine}>堰天端は設計水深の 90 % の高さとする。H = 0.1 × h = {f3(weirHead)} (m)</Text>
                   <Text style={styles.calcLine}>
                     Q2 = 1.6 × {f2(dischargeInput.weirLengthM)} × {f3(weirHead)}^(3/2)
                   </Text>
@@ -739,7 +754,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           <ItemRow item="全深" unit="m" value={structureResult ? f2(structureResult.totalDepthM) : '－'} />
           {irregular
             ? <ItemRow item="設計水位の水面積" unit="m²" value={stages.length > 0 ? fi(designAreaM2) : '－'} />
-            : <ItemRow item="天端幅 T" unit="m" value={structureResult ? f2(topWidthM) : '－'} />}
+            : <ItemRow item="設計水位での水面幅 T" unit="m" value={structureResult ? f2(topWidthM) : '－'} />}
           <ItemRow item="貯留容量 V'" unit="m³" value={structureResult ? fi(structureResult.actualVolumeM3) : '－'} />
           <ItemRow
             item="容量の判定"
@@ -758,7 +773,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           {plan1 && <ItemRow item="オリフィス寸法 / 個数" unit="m / 個" value={`${orificeSize(plan1.orifice)} / ${plan1.orifice.count}`} />}
           {hasOrifice && <ItemRow item="オリフィス孔径 / 個数" unit="m / 個" value={`${f3(dischargeInput.orificeDiameterM)} / ${dischargeInput.orificeCount}`} />}
           {hasWeir && <ItemRow item="越流長 Lw" unit="m" value={f2(dischargeInput.weirLengthM)} />}
-          <ItemRow item={exact ? '最大放流量 Q' : '合計放流量 Q'} unit="m³/s" value={dischargeResult ? f3(dischargeResult.totalDischargeM3s) : '－'} />
+          <ItemRow item={exact ? '最大放流量 Q' : '合計放流量 Q（設計水深のとき）'} unit="m³/s" value={dischargeResult ? f3(dischargeResult.totalDischargeM3s) : '－'} />
           <ItemRow
             item="放流量の判定"
             unit="－"
@@ -792,7 +807,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         ]}
         results={[
           ['最大流入量', exact ? `${f3(exact.peakInflowM3s)} m³/s` : hydrologyResult ? `${f3(hydrologyResult.peakFlowM3s)} m³/s` : '－'],
-          ['最大放流量', dischargeResult ? `${f3(dischargeResult.totalDischargeM3s)} m³/s` : '－'],
+          ['最大放流量', dischargeResult ? `${f3(release?.checks[0].outflowM3s ?? dischargeResult.totalDischargeM3s)} m³/s` : '－'],
           ...extraPeriods.map((x): [string, string] => [`　〃 1/${x.returnPeriodYears}年`, x.outflowM3s === undefined ? '－' : `${f3(x.outflowM3s)} m³/s`]),
           ['洪水調節容量 Vf', design ? `${fi(design.floodStorageM3)} m³` : '－'],
           ['設計堆砂量 Vs', design ? `${fi(design.sedimentM3)} m³` : '－'],

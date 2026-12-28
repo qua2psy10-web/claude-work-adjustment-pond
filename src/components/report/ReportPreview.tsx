@@ -1,5 +1,6 @@
 import { PDFDownloadLink } from '@react-pdf/renderer'
 import { PondReportPDF } from '../../pdf/PondReportPDF'
+import { projectFileName } from '../../project'
 import type { ProjectDrawings } from '../../drawings'
 import type { AppState, HydrologyResult } from '../../types'
 import type { ForestDesign } from '../../calc/forest'
@@ -39,7 +40,7 @@ export function ReportPreview({ state, forest, general, structureOk, hydrologyRe
     ...(outlet ? [{ label: outlet.ok ? '放流管（口径OK）' : '放流管（口径不足）', ok: outlet.ok }] : []),
   ]
 
-  const fileName = `調整池設計計算書_${state.basic.projectName || '未設定'}_${new Date().toISOString().slice(0, 10)}.pdf`
+  const fileName = `調整池設計計算書_${projectFileName(state.basic.projectName).replace(/\.json$/, '.pdf')}`
 
   return (
     <div className="space-y-6">

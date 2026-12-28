@@ -171,7 +171,7 @@ export function ReleaseSection({ release, waterDepthM, no }: { release: ReleaseC
     <View wrap={false}>
       <Text style={styles.clause}>{no}) {multi ? '確率年ごとの判定（水害の防止）' : '最高水位の判定'}</Text>
       <View style={styles.calcBlock}>
-        <L>池の貯留量（堆砂量を除く）が、その水位の放流量で必要となる簡便式の調節容量とつり合う水位を最高水位とする。</L>
+        <L>池の貯留量（堆砂量を除く）が、その水位の放流量で必要となる簡便式の調節容量とつり合う水位を最高水位とする。放流量は 4.1 と同じ敷高で求める。</L>
       </View>
       <Grid heads={['確率年', '最高水位\n池底から (m)', '調節容量\n(m³)', '放流量 Q\n(m³/s)', '許容放流量 Qa\n(m³/s)', '判定']} weights={[0.8, 1.1, 1, 1, 1.2, 0.7]}
         rows={checks.map((c) => [

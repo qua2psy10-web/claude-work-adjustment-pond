@@ -4,6 +4,7 @@ import { calcForest, defaultForestInput, type ForestInput } from '../forest'
 import { newFloodPoint, type FloodPointInput } from '../forestFlood'
 import { checkRelease, releaseOk } from '../releaseCheck'
 import { calcReleaseAt } from '../discharge'
+import { depthForVolume } from '../structure'
 import type { DischargeInput, StructureInput } from '../../types'
 
 const CHIBA = CHIBA_RAINFALL.regions.chiba.coefficients
@@ -122,6 +123,7 @@ describe('水害の防止の放流量の判定', () => {
   }
   const orifice = (orificeDiameterM: number): DischargeInput => ({ type: 'orifice', orificeDiameterM, orificeCount: 1, weirLengthM: 1 })
   const r = run([point({ capacityM3s: 6.3 })], { sedimentYears: 1 })
+  const sill = depthForVolume(structure, r.sedimentM3)!
   const basin = { areaHa: 4, runoffDesign: r.designRunoff, concentrationTimeMin: 10 }
   const check = (discharge: DischargeInput, s = structure) =>
     checkRelease({ conditions: r.flood!.conditions, basin, sedimentM3: r.sedimentM3, structure: s, discharge })!
@@ -130,7 +132,7 @@ describe('水害の防止の放流量の判定', () => {
     for (const d of [orifice(0.2), orifice(0.35), { ...orifice(0.2), type: 'both' as const }, { ...orifice(0.2), type: 'weir' as const }]) {
       for (const c of check(d).checks) {
         const volume = ((25 + 25 + 3 * c.levelM) / 2) * c.levelM * 60 - r.sedimentM3
-        const q = calcReleaseAt(d, 2.5, c.levelM)
+        const q = calcReleaseAt(d, 2.5, sill, c.levelM)
         const { a, b, n } = c.condition.coeff
         const rc = (360 * q) / (r.designRunoff * 4)
         const need = Math.max(...Array.from({ length: 1440 }, (_, i) => ((a / ((i + 1) ** n + b) - rc / 2) * 60 * (i + 1) * r.designRunoff * 4) / 360))
@@ -144,7 +146,7 @@ describe('水害の防止の放流量の判定', () => {
     const { maxOrificeM } = check(orifice(0.2))
     const over = (d: number) => {
       const c = check(orifice(d))
-      return c.checks.some((x) => !x.dischargeOk) || calcReleaseAt(orifice(d), 2.5, 2.5) > r.allowableDischargeM3s
+      return c.checks.some((x) => !x.dischargeOk) || calcReleaseAt(orifice(d), 2.5, sill, 2.5) > r.allowableDischargeM3s
     }
     expect(over(maxOrificeM!)).toBe(false)
     expect(over(maxOrificeM! + 0.001)).toBe(true)

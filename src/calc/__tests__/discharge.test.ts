@@ -3,10 +3,10 @@ import { calcOrificeDischarge, calcWeirDischarge, calcDischargeResult } from '..
 
 describe('calcOrificeDischarge', () => {
   it('オリフィス放流量を計算する', () => {
-    // Q = C × A × √(2gH), C=0.6, d=0.3m → A=π×0.15²≈0.0707m², H=2m
-    // Q = 0.6 × 0.0707 × √(2×9.81×2) ≈ 0.6 × 0.0707 × 6.26 ≈ 0.266 m³/s
+    // Q = C × A × √(2g(h − D/2)), C=0.6, D=0.3m → A=0.07069m², h=2m
+    // Q = 0.6 × 0.07069 × √(2×9.81×1.85) = 0.6 × 0.07069 × 6.0247 = 0.2555 m³/s
     const q = calcOrificeDischarge({ diameterM: 0.3, count: 1, headM: 2.0 })
-    expect(q).toBeCloseTo(0.266, 2)
+    expect(q).toBeCloseTo(0.2555, 4)
   })
 
   it('個数に比例して放流量が増える', () => {
@@ -33,8 +33,11 @@ describe('calcDischargeResult', () => {
       orificeCount: 1,
       weirLengthM: 0,
       waterDepthM: 1.5,
+      sillM: 0.3,
       allowableDischargeM3s: 1.0,
     })
     expect(result.isDischargeOk).toBe(true)
+    // 敷高 0.3 m から: 0.6 × π/4 × 0.15² × √(2×9.81×(1.5 − 0.3 − 0.075)) = 0.0498
+    expect(result.orificeDischargeM3s).toBe(0.05)
   })
 })

@@ -9,7 +9,8 @@ export function Plan1DischargeForm({ value, plan1, waterDepthM, onChange }: {
 }) {
   const set = (patch: Partial<GeneralInput>) => onChange({ ...value, ...patch })
   const { orifice: o } = plan1
-  const ok = plan1.maxOutflowM3s <= plan1.allowableM3s + 1e-9
+  const depthOk = waterDepthM > 0
+  const ok = depthOk && plan1.maxOutflowM3s <= plan1.allowableM3s + 1e-9
   const rows: [string, string][] = [
     ['オリフィス', `${orificeSize(o)} m × ${o.count} 個`],
     ['オリフィス敷高（設計堆砂面、池底から）', `${o.sillM.toFixed(2)} m`],
@@ -39,7 +40,7 @@ export function Plan1DischargeForm({ value, plan1, waterDepthM, onChange }: {
           </div>
         </div>
         <div className={`rounded p-4 self-start ${ok ? 'bg-green-50' : 'bg-red-50'}`}>
-          <div className={`text-sm font-semibold mb-3 ${ok ? 'text-green-700' : 'text-red-600'}`}>{ok ? '✓ 放流量 OK' : '✗ 放流量超過'}</div>
+          <div className={`text-sm font-semibold mb-3 ${ok ? 'text-green-700' : 'text-red-600'}`}>{!depthOk ? '③構造設計で設計水深を入力してください' : ok ? '✓ 放流量 OK' : '✗ 放流量超過'}</div>
           <div className="space-y-1 text-sm">
             {rows.map(([label, v]) => (
               <div key={label} className="flex justify-between gap-3">

@@ -1,3 +1,5 @@
+import { NumberInput } from '../NumberInput'
+import { CONCENTRATION_TIME_ERROR, MAX_CONCENTRATION_TIME_MIN, validConcentrationTime } from '../../calc/hydrology'
 import type { BasicConditions, HydrologyInput, HydrologyResult } from '../../types'
 import type { ForestDesign } from '../../calc/forest'
 import type { GeneralDesign } from '../../calc/general'
@@ -35,19 +37,20 @@ export function HydrologyForm({ value, basic, result, forest, general, onChange 
           <h3 className="text-sm font-medium text-gray-600">入力値</h3>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">到達時間 (分)</label>
-            <input
-              type="number"
+            <NumberInput
+              aria-label="到達時間 (分)"
               inputMode="numeric"
-              min={5}
-              max={360}
+              min={1}
+              max={MAX_CONCENTRATION_TIME_MIN}
               step={1}
               readOnly={isForest}
               value={value.concentrationTimeMin}
-              onChange={(e) =>
-                onChange({ concentrationTimeMin: parseInt(e.target.value) || 30 })
-              }
+              onChange={(n) => onChange({ concentrationTimeMin: Math.round(n) })}
               className={`w-full border border-gray-300 rounded px-3 py-2 text-sm ${isForest ? 'bg-gray-50 text-gray-500' : ''}`}
             />
+            {!isForest && !validConcentrationTime(value.concentrationTimeMin) && (
+              <p className="text-sm text-red-600 mt-1">{CONCENTRATION_TIME_ERROR}</p>
+            )}
             {isForest && <p className="text-xs text-gray-500 mt-1">流域面積から基準の単位時間表により自動設定</p>}
           </div>
           <div className="text-sm text-gray-500 space-y-1 bg-gray-50 rounded p-3">

@@ -7,6 +7,7 @@ import { GENERAL_STANDARDS } from '../standards/general'
 import { prefectureStandards } from '../standards/ibaraki'
 import type { AppState } from '../types'
 import { projectDrawings } from '.'
+import { defaultWorksInput, dischargeWorks, worksDrawings } from './works'
 import { ptPerM, scaleToFit, type Drawing } from './sheet'
 
 const textsOf = (d: Drawing | null | undefined) => (d?.shapes ?? []).flatMap((s) => (s.kind === 'text' ? [s.text] : []))
@@ -106,12 +107,15 @@ describe('放流施設の図面', () => {
     expect(works!.front).toBeNull()
     expect(works!.notes.join()).toContain('洪水調節が不要')
   })
-  it('簡便な計算では敷高が仮であることを注記し、越流堰の寸法を示す', () => {
-    const state = defaultState()
-    state.dischargeInput = { type: 'both', orificeDiameterM: 0.3, orificeCount: 1, weirLengthM: 2 }
-    const { works } = projectDrawings({ state, forest: null, general: null, outlet: null })
-    expect(textsOf(works!.front)).toContain('越流堰　Lw = 2.00 m　堰天端 1.80 m')
-    expect(works!.notes.join()).toContain('敷高は計算条件にない')
+  it('簡便式では、オリフィスの敷高を設計堆砂面とし、越流堰の寸法を示す', () => {
+    const structure = { ...defaultState().structureInput, waterDepthM: 3 }
+    const works = dischargeWorks({
+      bedM: 0.6, structure, discharge: { type: 'both', orificeDiameterM: 0.3, orificeCount: 1, weirLengthM: 2 },
+      exact: null, outlet: null, spillway: null, spillwayWidthM: 0, shaft: false, input: defaultWorksInput(),
+    })
+    const texts = textsOf(worksDrawings(structure, [], 0.6, works)!.front)
+    expect(texts).toContain('オリフィス　φ0.300 m　1 個　敷高 0.60 m')
+    expect(texts).toContain('越流堰　Lw = 2.00 m　堰天端 2.70 m')
   })
   it('入力した壁厚・ます・管底高で描き、仮の表示と注記をなくす', () => {
     const { works } = chiba((s) => {

@@ -3,14 +3,15 @@ import { GENERAL_STANDARDS } from '../../standards/general'
 import { CHIBA_RAINFALL, IBARAKI_RAINFALL } from '../../standards/rainfall'
 import type { DischargeInput, StructureInput } from '../../types'
 import { calcDischargeResult } from '../discharge'
+import { depthForVolume } from '../structure'
 import { calcForest, checkForestRelease, defaultForestInput } from '../forest'
 import { calcGeneral, checkGeneralRelease, defaultGeneralInput } from '../general'
 
 const pond = (x: Partial<StructureInput> = {}): StructureInput =>
   ({ shape: 'trapezoidal', bottomWidthM: 25, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5, stages: [], lining: 'concrete', freeboardM: 1, ...x })
 const orifice = (orificeDiameterM: number, orificeCount = 1): DischargeInput => ({ type: 'orifice', orificeDiameterM, orificeCount, weirLengthM: 1 })
-const base = (d: DischargeInput, s: StructureInput, allowableDischargeM3s: number) =>
-  calcDischargeResult({ ...d, waterDepthM: s.waterDepthM, allowableDischargeM3s })
+const base = (d: DischargeInput, s: StructureInput, allowableDischargeM3s: number, sedimentM3: number) =>
+  calcDischargeResult({ ...d, waterDepthM: s.waterDepthM, sillM: depthForVolume(s, sedimentM3)!, allowableDischargeM3s })
 
 // 千葉 1/30、4 ha、林地 → 裸地、下流の地点なし
 const forest = (() => {
@@ -18,7 +19,7 @@ const forest = (() => {
   i.areas.before.forest = i.areas.during.bare = i.areas.after.bare = 4
   return calcForest(i, CHIBA_RAINFALL.regions.chiba.coefficients, 30).result!
 })()
-const forestCheck = (d: DischargeInput, s = pond()) => checkForestRelease(base(d, s, forest.allowableDischargeM3s), forest, s, d)
+const forestCheck = (d: DischargeInput, s = pond()) => checkForestRelease(base(d, s, forest.allowableDischargeM3s, forest.sedimentM3), forest, s, d)
 
 // 水戸 1/30、2 ha、許容放流量 0.2 m³/s（洪水調節容量 995 m³、堆砂量 30 m³）
 const small = pond({ bottomWidthM: 20, poolLengthM: 30, waterDepthM: 2 })
@@ -26,15 +27,15 @@ const general = (allowableDischargeM3s: number) => calcGeneral({
   input: { ...defaultGeneralInput(), areas: { developed: 2 } }, standard: GENERAL_STANDARDS.ibaraki,
   rainfall: IBARAKI_RAINFALL.regions.mito.coefficients, returnPeriod: 30, allowableDischargeM3s, concentrationTimeMin: 10, structure: small,
 }).result!
-const generalCheck = (d: DischargeInput, s = small, qa = 0.2) => checkGeneralRelease(base(d, s, qa), general(qa), s, d)
+const generalCheck = (d: DischargeInput, s = small, qa = 0.2) => checkGeneralRelease(base(d, s, qa, general(qa).sedimentM3), general(qa), s, d)
 
 describe('簡便式の最高水位と放流量の判定', () => {
   it('下流の地点がない林地開発でも、小さすぎる孔径は水位超過で NG とする', () => {
     const r = forestCheck(orifice(0.15))
     expect(r.designDepthOk).toBe(true)
     expect(r.release!.checks).toHaveLength(1)
-    // 堆砂量 1,600 m³ と簡便式の必要容量がつり合う水位（別途計算した値）
-    expect(r.release!.checks[0].levelM).toBeCloseTo(3.65, 2)
+    // 堆砂量 1,600 m³ と簡便式の必要容量がつり合う水位（オリフィスは堆砂面に置く。別途計算した値）
+    expect(r.release!.checks[0].levelM).toBeCloseTo(3.80, 2)
     expect(r.isDischargeOk).toBe(false)
   })
 
@@ -58,7 +59,9 @@ describe('簡便式の最高水位と放流量の判定', () => {
   it('許容放流量いっぱいの孔径なら、必要貯留量を満たす池は OK になる', () => {
     // 必要貯留量 1,025 m³ ちょうどの矩形の池
     const s = pond({ shape: 'rectangular', bottomWidthM: 1025 / 60, poolLengthM: 30, waterDepthM: 2 })
-    const d = Math.sqrt((4 * 0.2) / (Math.PI * 0.6 * Math.sqrt(2 * 9.81 * 2)))
+    const bed = 30 / (1025 / 2)     // 敷高（設計堆砂面）
+    let d = 0.3
+    for (let i = 0; i < 50; i++) d = Math.sqrt((4 * 0.2) / (Math.PI * 0.6 * Math.sqrt(2 * 9.81 * (2 - bed - d / 2))))
     const r = generalCheck(orifice(d - 1e-9), s)
     expect(r.release!.checks[0].levelM).toBeCloseTo(2, 2)
     expect(r.isDischargeOk).toBe(true)

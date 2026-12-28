@@ -136,7 +136,7 @@ export function StructureForm({ value, result, requiredStorageM3, requiredFreebo
                   <span className="font-mono">{result.totalDepthM} m</span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span className="text-gray-600">{irregular ? '設計水位の水面積' : '天端幅'}</span>
+                  <span className="text-gray-600">{irregular ? '設計水位の水面積' : '設計水位での水面幅'}</span>
                   <span className="font-mono">{irregular ? `${Math.round(calcPoolArea(value)).toLocaleString()} m²` : `${result.topWidthM} m`}</span>
                 </div>
               </div>
