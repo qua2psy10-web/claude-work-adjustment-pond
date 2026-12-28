@@ -100,7 +100,7 @@ describe('案件ファイル', () => {
     ['県と合わない地域', (i) => { i.basic.rainfallRegion = 'mito' }, '基本条件'],
     ['対応していない確率年', (i) => { i.basic.returnPeriodYears = 40 }, '基本条件'],
     ['県と合わない堆砂量の区分', (i) => { i.generalInput.sedimentOption = 'large' }, '流域・調整池の条件'],
-    ['到達時間 0', (i) => { i.hydrologyInput.concentrationTimeMin = 0 }, '水文計算'],
+    ['長すぎる到達時間', (i) => { i.hydrologyInput.concentrationTimeMin = 3015 }, '水文計算'],
     ['知らない浸透施設', (i) => { i.generalInput.infiltration.facilities.push({ type: 'toString' }) }, '流域・調整池の条件'],
     ['オブジェクトでない区分', (i) => { i.dischargeInput = [] }, '放流設備'],
   ])('%s は初期値にして、その区分を知らせる', (_, edit, section) => {

@@ -4,7 +4,7 @@ import { AIR_PIPE_MM, type OutletResult } from '../calc/outlet'
 import type { SpillwayResult } from '../calc/spillway'
 import type { DischargeInput, StructureInput } from '../types'
 import type { StageLevel } from './levels'
-import { CENTER, HIDDEN, m2, ptPerM, scaleToFit, Sheet, SHEET_WIDTH, SOIL, WATER, WHITE, type Drawing } from './sheet'
+import { CENTER, HIDDEN, m2, ptPerM, scaleToFit, Sheet, SHEET_WIDTH, SOIL, textWidth, WATER, WHITE, type Drawing } from './sheet'
 
 // 放流施設の構造図。寸法・敷高は計算結果による。計算で決めていないもの（壁厚・ます・管底高・間隔）は入力値で描く。
 // 未入力のものと配置は仮の値で描き、注記する
@@ -28,7 +28,6 @@ export interface Opening { name: string; circle: boolean; widthM: number; height
 
 export interface DischargeWorks {
   openings: Opening[]
-  sillAssumed: boolean                              // 敷高が計算条件にないため池底に置いた
   weir: { lengthM: number; crestM: number } | null  // 簡便な計算での越流堰
   outlet: { diameterM: number; slopeInv: number } | null
   spillway: { widthM: number; headM: number; shaft: boolean } | null
@@ -41,6 +40,7 @@ export interface DischargeWorks {
 }
 
 export function dischargeWorks(p: {
+  bedM: number                                      // 設計堆砂面。簡便式のオリフィスの敷高とする
   structure: StructureInput; discharge: DischargeInput; exact: ExactResult | null; plan1Orifice?: PondOrifice | null
   outlet: OutletResult | null; spillway: SpillwayResult | null; spillwayWidthM: number; shaft: boolean
   input: WorksInput
@@ -56,14 +56,14 @@ export function dischargeWorks(p: {
       }))
     : hasOrifice ? [{
         name: 'オリフィス', circle: true, widthM: d.orificeDiameterM, heightM: d.orificeDiameterM,
-        count: Math.max(1, Math.round(d.orificeCount)), sillM: 0, gapM: gapOf(d.orificeDiameterM),
+        count: Math.max(1, Math.round(d.orificeCount)), sillM: p.bedM, gapM: gapOf(d.orificeDiameterM),
       }] : []
   const diameterM = outlet ? outlet.diameterMm / 1000 : 0
   const weir = hasWeir ? { lengthM: d.weirLengthM, crestM: p.structure.waterDepthM * 0.9 } : null
   const lowest = Math.min(...openings.map((o) => o.sillM), weir?.crestM ?? Infinity)
   const givenInvert = outlet !== null && input.invertSide !== 'auto'
   return {
-    openings, sillAssumed: hasOrifice,
+    openings,
     weir,
     outlet: outlet && { diameterM, slopeInv: outlet.slopeInv },
     spillway: spillway && { widthM: p.spillwayWidthM, headM: spillway.headM, shaft: Boolean(outlet) && p.shaft },
@@ -95,7 +95,7 @@ function checkWorks(w: DischargeWorks, topM: number): string[] {
     const crown = w.invertM + w.outlet.diameterM
     if (w.outlet.diameterM > width) warnings.push(`放流管の内径（${m2(w.outlet.diameterM)} m）が、ますの内幅 ${m2(w.chamberWidthM)} m に収まらない。`)
     if (crown > topM) warnings.push(`放流管の管頂（${m2(crown)} m）が天端より高い。管底高を見直す。`)
-    else if (w.given.invert && !w.sillAssumed && w.openings.length > 0) {
+    else if (w.given.invert && w.openings.length > 0) {
       const sill = Math.min(...w.openings.map((o) => o.sillM))
       if (crown > sill + 1e-9) warnings.push(`放流管の管頂（${m2(crown)} m）が最下段のオリフィスの敷高（${m2(sill)} m）より高い。ますの水位がオリフィスの放流に影響しないことを確認する。`)
     }
@@ -117,7 +117,6 @@ export function worksDrawings(s: StructureInput, levels: StageLevel[], bedM: num
   const notes = [
     ...(drawn ? ['高さは池底を 0.00 m とした値である。',
       ...(assumed.length > 0 ? [`次の寸法は仮の値であり、詳細設計で決める：${assumed.join('、')}。`] : [])] : []),
-    ...(w.sillAssumed ? ['オリフィスの敷高は計算条件にないため、池底に置いて描いている。堆砂面との関係を確認して決める。'] : []),
     ...(drawn && w.outlet && !w.given.invert ? ['放流管の管底高は決めていない。管頂が最下段の敷高を超えない位置に仮に描いている。'] : []),
     ...(drawn && !w.outlet ? ['放流管は口径を計算していないため描いていない。'] : []),
     ...(w.spillway?.shaft ? ['余水吐は立坑型のため、越流部正面図は越流幅を展開して描いている。'] : []),
@@ -152,7 +151,8 @@ function worksScale(s: StructureInput, levels: StageLevel[], w: DischargeWorks):
 
 function frontDrawing(s: StructureInput, levels: StageLevel[], bedM: number, w: DischargeWorks, scale: number): Drawing {
   const k = ptPerM(scale), wall = wallWidth(w), t = w.wallM * k, topM = s.waterDepthM + s.freeboardM
-  const body = topOf(s, levels) * k, sheet = new Sheet(SHEET_WIDTH, body + t + 32)
+  const body = topOf(s, levels) * k, low = wall * k < 40 ? 10 : 0      // 幅が狭いときは、寸法の文字を池底のラベルの下に書く
+  const sheet = new Sheet(SHEET_WIDTH, body + t + 32 + low)
   const cx = 205, yb = 8 + body, y = (d: number) => yb - d * k
   const x0 = cx - (wall * k) / 2, x1 = cx + (wall * k) / 2
   const crest = w.spillway?.shaft ? s.waterDepthM : topM        // 立坑型は設計水位が越流部の天端
@@ -178,13 +178,16 @@ function frontDrawing(s: StructureInput, levels: StageLevel[], bedM: number, w: 
     ...w.openings.map((o) => ({ y: y(o.sillM + o.heightM / 2), label: openingLabel(o) })),
     ...(w.weir ? [{ y: y(w.weir.crestM), label: `越流堰　Lw = ${m2(w.weir.lengthM)} m　堰天端 ${m2(w.weir.crestM)} m` }] : []),
   ])
-  sheet.dimH(x0, x1, yb + t + 17, `外幅 ${m2(wall)} m${w.given.wall && w.given.width ? '' : '（仮）'}`, yb + t)
+  sheet.dimH(x0, x1, yb + t + 17 + low, `外幅 ${m2(wall)} m${w.given.wall && w.given.width ? '' : '（仮）'}`, yb + t)
   return sheet.done(`S = 1/${scale}`)
 }
 
 function sideDrawing(s: StructureInput, levels: StageLevel[], bedM: number, w: DischargeWorks, scale: number): Drawing {
   const k = ptPerM(scale), topM = s.waterDepthM + s.freeboardM, invert = w.invertM, t = w.wallM * k
-  const body = topOf(s, levels) * k, sheet = new Sheet(SHEET_WIDTH, 8 + body - Math.min(0, invert) * k + t + 24)
+  const body = topOf(s, levels) * k, chamberLabel = `${m2(w.chamberLengthM)} m${w.given.length ? '' : '（仮）'}`
+  // ますの内寸が狭く寸法の文字がはみ出すときは、壁厚を次の行に書く
+  const row = textWidth(chamberLabel) > w.chamberLengthM * k + 12 ? 17 : 0
+  const sheet = new Sheet(SHEET_WIDTH, 8 + body - Math.min(0, invert) * k + t + 24 + row)
   const y0 = 8 + body, y = (d: number) => y0 - d * k
   const xp = 105, xw = xp + POND_M * k, xc = xw + t, xo = xc + w.chamberLengthM * k, xe = xo + t
   const crest = w.spillway?.shaft ? s.waterDepthM : w.weir ? w.weir.crestM : topM
@@ -234,8 +237,8 @@ function sideDrawing(s: StructureInput, levels: StageLevel[], bedM: number, w: D
   sheet.levels(xp - 2, 'left', levels, y)
   // ますの寸法は、池側の壁・内寸・下流側の壁を続けて示す
   const mark = (given: boolean) => (given ? '' : '（仮）')
-  sheet.dimH(xc, xo, Math.max(base, y(0)) + 16, `${m2(w.chamberLengthM)} m${mark(w.given.length)}`, Math.max(base, y(0)))
-  sheet.text(xo + 8, Math.max(base, y(0)) + 10, `壁厚・底版厚 ${m2(w.wallM)} m${mark(w.given.wall)}`)
+  sheet.dimH(xc, xo, Math.max(base, y(0)) + 16, chamberLabel, Math.max(base, y(0)))
+  sheet.text(xo + 8, Math.max(base, y(0)) + 10 + row, `壁厚・底版厚 ${m2(w.wallM)} m${mark(w.given.wall)}`)
 
   return sheet.done(`S = 1/${scale}`)
 }

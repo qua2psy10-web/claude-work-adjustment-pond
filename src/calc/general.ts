@@ -6,7 +6,7 @@ import {
 } from '../standards/general'
 import type { DischargeInput, StructureInput } from '../types'
 import type { DischargeCalcResult } from './discharge'
-import { calcPeakFlow, calcRainfallIntensity, calcRequiredStorage, MAX_DURATION_MIN, UNCONVERGED_WARNING } from './hydrology'
+import { calcPeakFlow, calcRainfallIntensity, calcRequiredStorage, MAX_DURATION_MIN, UNCONVERGED_WARNING, CONCENTRATION_TIME_ERROR, validConcentrationTime } from './hydrology'
 import { calcSpillway, type SpillwayResult } from './spillway'
 import { checkRelease, releaseCondition, withReleaseCheck, type ReleaseCondition } from './releaseCheck'
 import { poolErrors } from './stages'
@@ -403,6 +403,8 @@ export function calcGeneral(p: {
   const { input, standard } = p
   const coeff = p.rainfall?.[p.returnPeriod]
   if (!p.rainfall || !coeff) return { result: null, errors: ['降雨強度式の地域または確率年が選択されていません。'] }
+
+  if (!validConcentrationTime(p.concentrationTimeMin)) return { result: null, errors: [`②水文計算の到達時間: ${CONCENTRATION_TIME_ERROR}`] }
 
   const areas = standard.surfaces.map((s) => input.areas[s.key] ?? 0)
   const area = areas[0] + areas[1]

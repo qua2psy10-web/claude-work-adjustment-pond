@@ -402,8 +402,8 @@ function timePanels(general: GeneralDesign, exact: ExactResult, waterDepthM: num
     yLabel: `水位 H (m)　池底から${roomBelow ? '' : `　　${bedLabel}`}`, yFmt: f1,
     series: [{ label: 'H', points: pts.map((r) => ({ x: r.t, y: bed + r.depthM })) }],
     levels: [
-      { y: waterDepthM, label: `設計水深 ${f2(waterDepthM)} m` },
-      { y: bed, label: roomBelow ? bedLabel : '', below: true },
+      { y: waterDepthM, label: `設計水深 ${f2(waterDepthM)} m`, below: waterDepthM > 0 && waterDepthM < bed },
+      { y: bed, label: roomBelow ? bedLabel : '', below: bed <= waterDepthM },
       ...exact.orifices.filter((o) => o.stage > 1).map((o) => ({ y: o.sillM, label: '' })),
     ],
     marker: { x: routing.maxTimeMin, y: exact.highWaterDepthM, label: `最高水位 ${f2(exact.highWaterDepthM)} m` },

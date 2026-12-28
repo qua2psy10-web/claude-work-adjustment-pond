@@ -71,7 +71,7 @@ export interface StructureResult {
   actualVolumeM3: number          // 実容量 (m³)
   waterDepthM: number             // 設計水深 (m)
   totalDepthM: number             // 全深（設計水深＋余裕高）(m)
-  topWidthM: number               // 天端幅 (m)
+  topWidthM: number               // 設計水位での水面幅 (m)
   isCapacityOk: boolean           // 実容量 ≥ 必要貯留量
 }
 

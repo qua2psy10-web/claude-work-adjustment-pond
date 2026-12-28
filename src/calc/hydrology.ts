@@ -71,3 +71,8 @@ export function calcRequiredStorage(params: RequiredStorageParams): RequiredStor
     rainfallIntensityMmhr: calcRainfallIntensity(durationMin, rainfall),
   }
 }
+
+// 洪水到達時間として入力できる範囲
+export const MAX_CONCENTRATION_TIME_MIN = 360
+export const CONCENTRATION_TIME_ERROR = `1～${MAX_CONCENTRATION_TIME_MIN} 分の範囲で入力してください。`
+export const validConcentrationTime = (min: number) => min >= 1 && min <= MAX_CONCENTRATION_TIME_MIN

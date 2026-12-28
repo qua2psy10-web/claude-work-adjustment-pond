@@ -27,7 +27,7 @@ export function Plan1StorageBody({ general, plan1 }: { general: GeneralDesign; p
 
 export function Plan1DischargeSection({ plan1, waterDepthM }: { plan1: Plan1Result; waterDepthM: number }) {
   const { orifice: o, headM: h, maxOutflowM3s: q, allowableM3s: qa } = plan1
-  const circle = o.shape === 'circle', full = h >= 1.8 * o.heightM, ok = q <= qa + 1e-9
+  const circle = o.shape === 'circle', full = h >= 1.8 * o.heightM, ok = waterDepthM > 0 && q <= qa + 1e-9
   const many = o.count > 1 ? ` × ${o.count}` : ''
   return (
     <>
@@ -52,7 +52,7 @@ export function Plan1DischargeSection({ plan1, waterDepthM }: { plan1: Plan1Resu
       <View style={styles.table}>
         <ItemHeader />
         <ItemRow item="オリフィス寸法" unit="m" value={orificeSize(o)} note={plan1.autoSized ? '許容放流量以下となる最大の寸法（1mm 単位）' : ''} />
-        <ItemRow item="放流量の判定" unit="－" value={ok ? 'OK' : 'NG'} note={`Qo = ${f3(q)} ${ok ? '≤' : '>'} Qa = ${f3(qa)}`} last />
+        <ItemRow item="放流量の判定" unit="－" value={ok ? 'OK' : 'NG'} note={waterDepthM > 0 ? `Qo = ${f3(q)} ${ok ? '≤' : '>'} Qa = ${f3(qa)}` : '設計水深が未入力'} last />
       </View>
     </>
   )

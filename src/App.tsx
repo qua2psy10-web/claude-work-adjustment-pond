@@ -16,7 +16,7 @@ import { prefectureStandards } from './standards/ibaraki'
 import { GENERAL_STANDARDS } from './standards/general'
 import { calcGeneral, checkGeneral, checkGeneralRelease, type GeneralDesign } from './calc/general'
 import { calcForest, checkForestRelease, type ForestDesign } from './calc/forest'
-import { calcStructureResult } from './calc/structure'
+import { depthForVolume, calcStructureResult } from './calc/structure'
 import { poolErrors } from './calc/stages'
 import { buildChibaForms } from './calc/chibaForms'
 import { calcOutlet } from './calc/outlet'
@@ -198,19 +198,24 @@ export default function App() {
     })
   }, [state.structureInput, hydrologyResult])
 
+  // 簡便式のオリフィスの敷高（設計堆砂面、池底から）
+  const sedimentM3 = (forest ?? general)?.result.sedimentM3 ?? 0
+  const orificeSillM = useMemo(() => depthForVolume(state.structureInput, sedimentM3) ?? 0, [state.structureInput, sedimentM3])
+
   const dischargeResult = useMemo<DischargeCalcResult | null>(() => {
-    if (!structureResult) return null
+    if (!structureResult || !(structureResult.waterDepthM > 0)) return null
     const exact = general?.result.exact
     if (exact) return exactDischargeResult(exact)
     if (general?.result.plan1) return plan1DischargeResult(general.result.plan1)
     const base = calcDischargeResult({
       ...state.dischargeInput,
       waterDepthM: structureResult.waterDepthM,
+      sillM: orificeSillM,
       allowableDischargeM3s: design.basic.allowableDischargeM3s,
     })
     if (forest) return checkForestRelease(base, forest.result, state.structureInput, state.dischargeInput)
     return general ? checkGeneralRelease(base, general.result, state.structureInput, state.dischargeInput) : base
-  }, [state.dischargeInput, state.structureInput, structureResult, forest, general, design.basic.allowableDischargeM3s])
+  }, [state.dischargeInput, state.structureInput, structureResult, forest, general, orificeSillM, design.basic.allowableDischargeM3s])
 
   const hasOutlet = general !== null && GENERAL_STANDARDS[state.basic.prefecture].outletPipe
   const outlet = useMemo(() => {
@@ -343,6 +348,7 @@ export default function App() {
                 value={state.dischargeInput}
                 result={dischargeResult}
                 waterDepthM={structureResult?.waterDepthM ?? 0}
+                orificeSillM={orificeSillM}
                 allowableDischargeM3s={design.basic.allowableDischargeM3s}
                 onChange={(dischargeInput: any) => setState((s) => ({ ...s, dischargeInput }))}
               />

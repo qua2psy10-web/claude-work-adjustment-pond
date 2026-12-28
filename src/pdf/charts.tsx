@@ -176,7 +176,7 @@ export function TimePanels({ panels, width = 470, panelHeight, xMax, xStep, xLab
             {(p.levels ?? []).map((l, i) => (
               <G key={`v${i}`}>
                 <Line x1={mL} y1={sy(l.y)} x2={mL + pw} y2={sy(l.y)} stroke="#000" strokeWidth={0.7} strokeDasharray="6,2,1,2" />
-                {l.label !== '' && <LabelOnWhite x={mL + 6} y={sy(l.y) + (l.below ? 9 : -3)}>{l.label}</LabelOnWhite>}
+                {l.label !== '' && <LabelOnWhite x={mL + 6} y={sy(l.y) + (l.below || sy(l.y) - top < 9 ? 9 : -3)}>{l.label}</LabelOnWhite>}
               </G>
             ))}
             {p.series.map((s) => (
