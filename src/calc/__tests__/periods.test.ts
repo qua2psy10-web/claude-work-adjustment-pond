@@ -11,7 +11,7 @@ const { regions } = prefectureStandards.chiba.rainfall
 const run = (input: Partial<GeneralInput>, { qa = 0.05, returnPeriod = 50, region = 'chiba' } = {}) => calcGeneral({
   input: { ...defaultGeneralInput(), areas: { impervious: 1, pervious: 1 }, ...input }, standard: GENERAL_STANDARDS.chiba,
   rainfall: regions[region].coefficients, returnPeriod, allowableDischargeM3s: qa, concentrationTimeMin: 10,
-  structure: { shape: 'trapezoidal', bottomWidthM: 20, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5, lining: 'concrete', freeboardM: 0.3 },
+  structure: { shape: 'trapezoidal', bottomWidthM: 20, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5, stages: [], lining: 'concrete', freeboardM: 0.3 },
 }).result!
 const at = (returnPeriodYears: number, allowableM3s: number) => ({ returnPeriodYears, allowableM3s })
 const square = (m: number) => ({ orificeWidthM: m, orificeHeightM: m })

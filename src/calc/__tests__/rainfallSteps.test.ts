@@ -37,7 +37,7 @@ describe('降雨強度及び流出量の計算表', () => {
     }
   })
   it('表の流出量は、貯留追跡計算に使う流出量と一致する（オンサイト貯留施設の有無、流出係数の上限の有無によらない）', () => {
-    const structure = { shape: 'trapezoidal' as const, bottomWidthM: 20, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5, lining: 'concrete' as const, freeboardM: 1.5 }
+    const structure = { shape: 'trapezoidal' as const, bottomWidthM: 20, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5, stages: [], lining: 'concrete' as const, freeboardM: 1.5 }
     for (const capRunoff of [false, true]) for (const enabled of [false, true]) {
       const r = calcGeneral({
         input: {

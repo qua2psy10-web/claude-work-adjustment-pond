@@ -13,9 +13,10 @@ import { ChibaFormsForm } from './components/forms/ChibaFormsForm'
 import { ReportPreview } from './components/report/ReportPreview'
 import { prefectureStandards } from './standards/ibaraki'
 import { GENERAL_STANDARDS } from './standards/general'
-import { calcGeneral, checkGeneral, type GeneralDesign } from './calc/general'
-import { calcForest, type ForestDesign } from './calc/forest'
+import { calcGeneral, checkGeneral, checkGeneralRelease, type GeneralDesign } from './calc/general'
+import { calcForest, checkForestRelease, type ForestDesign } from './calc/forest'
 import { calcStructureResult } from './calc/structure'
+import { poolErrors } from './calc/stages'
 import { buildChibaForms } from './calc/chibaForms'
 import { calcOutlet } from './calc/outlet'
 import { calcDischargeResult, exactDischargeResult } from './calc/discharge'
@@ -24,6 +25,7 @@ import {
 } from './project'
 import { WorksForm } from './components/forms/WorksForm'
 import { projectDrawings } from './drawings'
+import { pondFigures } from './drawings/pond'
 import { DrawingSvg } from './components/drawings/DrawingSvg'
 import type { AppState, BasicConditions, HydrologyResult } from './types'
 import type { StructureCalcResult } from './calc/structure'
@@ -182,7 +184,7 @@ export default function App() {
   }, [isForest, forest, general])
 
   const structureResult = useMemo<StructureCalcResult | null>(() => {
-    if (!hydrologyResult) return null
+    if (!hydrologyResult || poolErrors(state.structureInput).length > 0) return null
     return calcStructureResult({
       ...state.structureInput,
       requiredStorageM3: hydrologyResult.requiredStorageM3,
@@ -193,12 +195,14 @@ export default function App() {
     if (!structureResult) return null
     const exact = general?.result.exact
     if (exact) return exactDischargeResult(exact)
-    return calcDischargeResult({
+    const base = calcDischargeResult({
       ...state.dischargeInput,
       waterDepthM: structureResult.waterDepthM,
       allowableDischargeM3s: design.basic.allowableDischargeM3s,
     })
-  }, [state.dischargeInput, structureResult, general, design.basic.allowableDischargeM3s])
+    if (forest) return checkForestRelease(base, forest.result, state.structureInput, state.dischargeInput)
+    return general ? checkGeneralRelease(base, general.result, state.structureInput, state.dischargeInput) : base
+  }, [state.dischargeInput, state.structureInput, structureResult, forest, general, design.basic.allowableDischargeM3s])
 
   const hasOutlet = general !== null && GENERAL_STANDARDS[state.basic.prefecture].outletPipe
   const outlet = useMemo(() => {
@@ -269,6 +273,8 @@ export default function App() {
                   <ForestForm
                     value={state.forestInput}
                     prefecture={state.basic.prefecture}
+                    returnPeriodYears={state.basic.returnPeriodYears}
+                    availableReturnPeriods={standard.availableReturnPeriods}
                     result={forest?.result ?? null}
                     errors={forestErrors}
                     onChange={(forestInput) => setState((s) => ({ ...s, forestInput }))}
@@ -299,10 +305,9 @@ export default function App() {
             {activeTab === 3 && drawings.pond && (
               <div className="space-y-4 border-t border-gray-200 pt-6 mt-6">
                 <h3 className="text-sm font-semibold text-gray-700">図面（報告書の 6.1 と同じ図）</h3>
-                <DrawingSvg title="平面図" drawing={drawings.pond.plan} />
-                <DrawingSvg title="横断図（A－A）" drawing={drawings.pond.cross} />
-                <DrawingSvg title="縦断図（B－B）" drawing={drawings.pond.long} />
-                <p className="text-xs text-gray-500">放流施設と余水吐の位置は計算で定めていないため、仮に下流側の端に描いています。縮尺は報告書に表示します。</p>
+                {pondFigures(drawings.pond).map((f) => <DrawingSvg key={f.title} title={f.title} drawing={f.drawing} />)}
+                {drawings.pond.notes.map((n) => <p key={n} className="text-xs text-gray-500">※ {n}</p>)}
+                <p className="text-xs text-gray-500">縮尺は報告書に表示します。</p>
               </div>
             )}
             {activeTab === 4 && general?.result.exact && (

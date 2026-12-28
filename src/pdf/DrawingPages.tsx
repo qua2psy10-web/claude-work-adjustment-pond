@@ -1,6 +1,6 @@
 import { Circle, G, Page, Polygon, Polyline, Svg, Text, View } from '@react-pdf/renderer'
 import { FONT_SIZE, type Drawing } from '../drawings/sheet'
-import type { PondDrawings } from '../drawings/pond'
+import { pondFigures, type PondDrawings } from '../drawings/pond'
 import type { WorksDrawings } from '../drawings/works'
 import { PageChrome, styles } from './PondReportPDF'
 
@@ -41,24 +41,17 @@ function Figures({ figures, notes }: { figures: { title: string; drawing: Drawin
   )
 }
 
-export const POND_NOTES = [
-  '高さは池底を 0.00 m とした値である。形状は容量計算と同じく、法面を両側面だけに設け、上下流の端を鉛直とした。',
-  '放流施設と余水吐の位置は計算で定めていないため、仮に下流側の端に描いている。',
-]
-
 // 6章 図面（2ページ）
-export function DrawingPages({ pond, works, pageNo }: { pond: PondDrawings | null; works: WorksDrawings | null; pageNo: number }) {
-  const missing = <Text style={styles.clause}>※ 池の寸法が未入力のため、図面を描けません。</Text>
+export function DrawingPages({ pond, works, pageNo, title }: { title: string; pond: PondDrawings | null; works: WorksDrawings | null; pageNo: number }) {
+  const missing = <Text style={styles.clause}>※ 池の寸法の入力が足りないため、図面を描けません。</Text>
   return (
     <>
       <Page size="A4" style={styles.page}>
         <PageChrome pageNo={pageNo} />
         <Text style={styles.chapterTitle}>6章 図面</Text>
-        <Text style={styles.sectionTitle}>6.1 調整池平面図・断面図</Text>
+        <Text style={styles.sectionTitle}>{title}</Text>
         {pond ? (
-          <Figures notes={['縮尺は A4 に原寸で印刷したときの値である。', ...POND_NOTES]} figures={[
-            { title: '平面図', drawing: pond.plan }, { title: '横断図（A－A）', drawing: pond.cross }, { title: '縦断図（B－B）', drawing: pond.long },
-          ]} />
+          <Figures notes={['縮尺は A4 に原寸で印刷したときの値である。', ...pond.notes]} figures={pondFigures(pond)} />
         ) : missing}
       </Page>
       <Page size="A4" style={styles.page}>

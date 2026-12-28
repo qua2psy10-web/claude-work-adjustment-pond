@@ -2,7 +2,11 @@ import {
   calcPeakFlow, calcRainfallIntensity, calcSimplifiedStorage, MAX_DURATION_MIN, UNCONVERGED_WARNING,
 } from './hydrology'
 import type { RainfallCoefficients } from '../standards/rainfall'
+import type { DischargeInput, StructureInput } from '../types'
+import type { DischargeCalcResult } from './discharge'
 import { calcSpillway, type SpillwayResult } from './spillway'
+import { calcFloodPoints, floodConditions, isSelected, type FloodPointInput, type FloodResult } from './forestFlood'
+import { checkRelease, withReleaseCheck, type ReleaseCondition } from './releaseCheck'
 import {
   COVERS, FOREST_RUNOFF, SPILLWAY_RETURN_PERIOD,
   type DamType, type ForestCover, type Permeability,
@@ -20,6 +24,7 @@ export interface ForestInput {
   downstreamAreaHa: number        // 地点の集水面積
   downstreamRunoffC: number       // 地点の集水区域の開発前流出係数
   agreedDischargeM3s: number      // 河川等管理者との協議値（0 = なし）
+  floodPoints: FloodPointInput[]  // 水害の防止（計画確率年及び n 年確率）で調べる下流の地点
   developmentAreaHa: number       // 開発行為に係る区域面積（0 = 集水区域全体）
   sedimentRate: number            // m³/ha/年
   sedimentYears: number
@@ -39,7 +44,8 @@ export interface ForestResult {
   allowableDischargeM3s: number
   allowableBasis: string
   rcMmhr: number
-  floodStorageM3: number
+  planStorageM3: number           // 計画確率年の洪水調節容量
+  floodStorageM3: number          // n 年確率も含めた洪水調節容量（最大値）
   criticalDurationMin: number
   criticalIntensityMmhr: number
   sedimentAreaHa: number
@@ -47,6 +53,8 @@ export interface ForestResult {
   requiredStorageM3: number       // 洪水調節容量 + 堆砂量
   spillway: SpillwayResult | null
   requiredFreeboardM: number
+  planCondition: ReleaseCondition // 計画確率年の判定条件
+  flood: FloodResult | null       // 水害の防止。地点の入力がなければ null
   warnings: string[]
 }
 
@@ -65,7 +73,7 @@ export function defaultForestInput(): ForestInput {
     areas: { before: zero(), during: zero(), after: zero() },
     coefficients: defaultForestCoefficients('mid'),
     downstreamCapacityM3s: 0, downstreamAreaHa: 0, downstreamRunoffC: 0,
-    agreedDischargeM3s: 0,
+    agreedDischargeM3s: 0, floodPoints: [],
     developmentAreaHa: 0, sedimentRate: 400, sedimentYears: 1,
     damType: 'excavated', spillwayWidthM: 3,
   }
@@ -122,13 +130,18 @@ export function calcForest(
   const peakBefore = calcPeakFlow(runoff.before, r, area)
   const peakDesign = calcPeakFlow(f, r, area)
 
-  // 許容放流量: 開発前ピーク流量、下流流下能力の按分値、協議値の最小
+  // 水害の防止: 下流の地点ごとに、計画確率年と n 年確率の放流量を求める
+  const basin = { areaHa: area, runoffBefore: runoff.before, runoffDesign: f, concentrationTimeMin: tc }
+  const flood = calcFloodPoints(input.floodPoints, basin, rainfall, returnPeriod)
+
+  // 許容放流量: 開発前ピーク流量、下流流下能力の按分値、協議値、水害の防止の地点による値の最小
   const downstreamQ = hasDownstream
     ? (input.downstreamCapacityM3s * area * runoff.before) / (input.downstreamAreaHa * input.downstreamRunoffC)
     : null
   const candidates = [{ q: peakBefore, basis: '開発前ピーク流量' }]
   if (downstreamQ !== null) candidates.push({ q: downstreamQ, basis: '下流の流下能力' })
   if (input.agreedDischargeM3s > 0) candidates.push({ q: input.agreedDischargeM3s, basis: '管理者との協議値' })
+  for (const p of flood.points.filter(isSelected)) candidates.push({ q: p.planAllowableM3s, basis: `水害の防止（${p.name}）` })
   const allowable = candidates.reduce((m, x) => (x.q < m.q ? x : m))
 
   const rc = (360 * allowable.q) / (f * area)
@@ -137,7 +150,11 @@ export function calcForest(
 
   const sedimentArea = input.developmentAreaHa > 0 ? input.developmentAreaHa : area
   const sediment = sedimentArea * input.sedimentRate * input.sedimentYears
-  const floodStorage = Math.ceil(storage.volumeM3)
+  const planStorage = Math.ceil(storage.volumeM3)
+  const conditions = floodConditions(flood.points, basin, rainfall, {
+    returnPeriodYears: returnPeriod, allowableM3s: allowable.q, basis: allowable.basis,
+  })
+  const floodStorage = Math.max(planStorage, ...conditions.slice(1).map((c) => c.storageM3))
 
   // 余水吐: 200年確率ピーク流量の1.2倍（コンクリートダム）、フィルダムはさらに1.2倍
   let spillway: ForestResult['spillway'] = null
@@ -148,8 +165,8 @@ export function calcForest(
     })
   }
 
-  const warnings: string[] = []
-  if (needsControl && storage.durationMin >= MAX_DURATION_MIN) {
+  const warnings: string[] = [...flood.warnings]
+  if ((needsControl && storage.durationMin >= MAX_DURATION_MIN) || conditions.slice(1).some((c) => c.durationMin >= MAX_DURATION_MIN)) {
     warnings.push(UNCONVERGED_WARNING)
   }
   if (needsControl && allowable.q / area < 0.02) {
@@ -166,15 +183,27 @@ export function calcForest(
       peakBeforeM3s: peakBefore, peakDesignM3s: peakDesign,
       downstreamAllowableM3s: downstreamQ,
       allowableDischargeM3s: allowable.q, allowableBasis: allowable.basis,
-      rcMmhr: rc, floodStorageM3: floodStorage, criticalDurationMin: storage.durationMin,
+      rcMmhr: rc, planStorageM3: planStorage, floodStorageM3: floodStorage, criticalDurationMin: storage.durationMin,
       criticalIntensityMmhr: calcRainfallIntensity(storage.durationMin, coeff),
       sedimentAreaHa: sedimentArea, sedimentM3: Math.ceil(sediment - 1e-6),
       requiredStorageM3: floodStorage + Math.ceil(sediment - 1e-6),
       spillway,
       requiredFreeboardM: spillway ? spillway.headM + 0.6 : 0.3,
+      planCondition: conditions[0],
+      flood: flood.points.length > 0 ? { points: flood.points, conditions } : null,
       warnings,
     },
   }
+}
+
+// 計画確率年と、水害の防止の n 年確率について、最高水位と放流量を判定する
+export function checkForestRelease(
+  base: DischargeCalcResult, r: ForestResult, structure: StructureInput, discharge: DischargeInput,
+): DischargeCalcResult {
+  return withReleaseCheck(base, checkRelease({
+    conditions: r.flood?.conditions ?? [r.planCondition], sedimentM3: r.sedimentM3, structure, discharge,
+    basin: { areaHa: r.basinAreaHa, runoffDesign: r.designRunoff, concentrationTimeMin: r.concentrationTimeMin },
+  }))
 }
 
 export interface ForestDesign { input: ForestInput; result: ForestResult }

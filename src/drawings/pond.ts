@@ -1,3 +1,5 @@
+import { calcPoolArea } from '../calc/structure'
+import { poolErrors, stageRows } from '../calc/stages'
 import type { StructureInput } from '../types'
 import type { DischargeWorks } from './works'
 import type { StageLevel } from './levels'
@@ -8,7 +10,24 @@ import { CENTER, HIDDEN, m2, ptPerM, scaleToFit, Sheet, SHEET_WIDTH, SOIL, WATER
 const LEFT = 62, RIGHT = 118                  // 左は寸法線、右は水位のラベル
 const BOX = SHEET_WIDTH - LEFT - RIGHT
 
-export interface PondDrawings { plan: Drawing; cross: Drawing; long: Drawing }
+// 不整形な池は平面形が分からないため、模式断面図だけを描く
+export interface PondDrawings { plan: Drawing | null; cross: Drawing; long: Drawing | null; irregular: boolean; notes: string[] }
+
+const BOX_NOTES = [
+  '高さは池底を 0.00 m とした値である。形状は容量計算と同じく、法面を両側面だけに設け、上下流の端を鉛直とした。',
+  '放流施設と余水吐の位置は計算で定めていないため、仮に下流側の端に描いている。',
+]
+const IRREGULAR_NOTES = [
+  '高さは池底を 0.00 m とした値である。',
+  '不整形な池のため、各高さの幅を水面積の平方根（同じ面積の正方形の一辺）とした模式図である。実際の断面の形ではない。',
+  '平面図と実際の断面図は、造成計画の図面による。',
+]
+
+export const pondFigures = (p: PondDrawings) => [
+  { title: '平面図', drawing: p.plan },
+  { title: p.irregular ? '模式断面図' : '横断図（A－A）', drawing: p.cross },
+  { title: '縦断図（B－B）', drawing: p.long },
+].flatMap(({ title, drawing }) => (drawing ? [{ title, drawing }] : []))
 
 function geometry(s: StructureInput) {
   const n = s.shape === 'rectangular' ? 0 : s.slopeRatio
@@ -18,8 +37,13 @@ function geometry(s: StructureInput) {
 }
 
 export function pondDrawings(s: StructureInput, levels: StageLevel[], bedM: number, works: DischargeWorks): PondDrawings | null {
-  if (!(s.bottomWidthM > 0 && s.poolLengthM > 0 && s.waterDepthM > 0 && s.freeboardM >= 0)) return null
-  return { plan: planDrawing(s, works), cross: crossDrawing(s, levels, bedM), long: longDrawing(s, levels, bedM) }
+  if (!(s.waterDepthM > 0 && s.freeboardM >= 0)) return null
+  if (s.shape === 'irregular') {
+    return poolErrors(s).length > 0 ? null
+      : { plan: null, cross: irregularSection(s, levels, bedM), long: null, irregular: true, notes: IRREGULAR_NOTES }
+  }
+  if (!(s.bottomWidthM > 0 && s.poolLengthM > 0)) return null
+  return { plan: planDrawing(s, works), cross: crossDrawing(s, levels, bedM), long: longDrawing(s, levels, bedM), irregular: false, notes: BOX_NOTES }
 }
 
 function planDrawing(s: StructureInput, works: DischargeWorks): Drawing {
@@ -137,5 +161,48 @@ function longDrawing(s: StructureInput, levels: StageLevel[], bedM: number): Dra
   sheet.dimH(x0, x1, y(totalM) - 9, `L = ${m2(s.poolLengthM)} m`, y(totalM))
   sheet.levels(x1 + 20, 'right', levels, y)
   depthDims(sheet, x0 - 20, s, y)
+  return sheet.done(sh === sv ? `S = 1/${sh}` : `横 S = 1/${sh}　縦 S = 1/${sv}`)
+}
+
+function irregularSection(s: StructureInput, levels: StageLevel[], bedM: number): Drawing {
+  const { totalM } = geometry(s)
+  // 折れ点と主な水位で区切り、小段（同じ高さで面積が2つある所）は両方の幅を残す
+  const stages = stageRows(s)
+  const widthAt = (d: number) => Math.sqrt(calcPoolArea({ ...s, waterDepthM: d }))
+  const profile = (to: number): [depthM: number, widthM: number][] => {
+    const inner = stages.filter((r) => r.depthM < to - 1e-9)
+    // 面積を直線で補間するため、平方根の幅は曲線になる。区間を分けて近似する
+    const pts = inner.flatMap((r, i): [number, number][] => {
+      const end = Math.min(to, inner[i + 1]?.depthM ?? to)
+      const mids = end - r.depthM < 1e-9 ? [] : [0.25, 0.5, 0.75].map((t) => r.depthM + (end - r.depthM) * t)
+      return [[r.depthM, Math.sqrt(r.areaM2)], ...mids.map((d): [number, number] => [d, widthAt(d)])]
+    })
+    return [...pts, [to, widthAt(to)]]
+  }
+  const highest = Math.max(totalM, ...levels.map((l) => l.depthM))
+  const sh = scaleToFit([widthAt(totalM), BOX - 40]), sv = scaleToFit([highest, 130])
+  const kh = ptPerM(sh), kv = ptPerM(sv), body = Math.max(highest * kv, 44)
+  const mT = 24, sheet = new Sheet(SHEET_WIDTH, body + mT + 24)
+  const cx = LEFT + BOX / 2, yb = mT + highest * kv
+  const y = (d: number) => yb - d * kv
+  const half = (w: number) => (w * kh) / 2
+  const outline = (to: number): [number, number][] => {
+    const p = profile(to)
+    return [
+      ...[...p].reverse().map(([d, w]): [number, number] => [cx - half(w), y(d)]),
+      ...p.map(([d, w]): [number, number] => [cx + half(w), y(d)]),
+    ]
+  }
+  const across = (d: number, width: number, dash?: string) => sheet.line(cx - half(widthAt(d)), y(d), cx + half(widthAt(d)), y(d), width, dash)
+  sheet.path(outline(s.waterDepthM), { closed: true, fill: WATER, width: 0 })
+  if (bedM > 0) { sheet.path(outline(Math.min(bedM, totalM)), { closed: true, fill: SOIL, width: 0 }); across(Math.min(bedM, totalM), 0.4) }
+  across(s.waterDepthM, 0.6, HIDDEN)
+  const line = outline(totalM), xl = line[0][0], xr = line[line.length - 1][0]
+  sheet.path([[xl - 18, y(totalM)], ...line, [xr + 18, y(totalM)]], { width: 1.2 })
+  const area = (d: number) => `${Math.round(calcPoolArea({ ...s, waterDepthM: d })).toLocaleString()} m²`
+  sheet.text(cx, y(totalM) - 7, `天端の水面積 ${area(totalM)}`, 'middle')
+  sheet.text(cx, yb + 10, `池底の水面積 ${area(0)}`, 'middle')
+  sheet.levels(xr + 20, 'right', levels, y)
+  depthDims(sheet, xl - 20, s, y)
   return sheet.done(sh === sv ? `S = 1/${sh}` : `横 S = 1/${sh}　縦 S = 1/${sv}`)
 }

@@ -1,6 +1,7 @@
 import { Page, Text, View } from '@react-pdf/renderer'
 import type { ReactNode } from 'react'
 import { calcPoolArea, calcPoolVolume } from '../calc/structure'
+import { isIrregular, poolErrors, stageRows, volumeSteps } from '../calc/stages'
 import type { StructureInput } from '../types'
 import { PageChrome, styles } from './PondReportPDF'
 import type { StageLevel } from '../drawings/levels'
@@ -9,12 +10,50 @@ import { StageChart } from './charts'
 const f2 = (n: number) => n.toFixed(2)
 const f1 = (n: number) => n.toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
+// 3.1 不整形な池の容量計算表（平均断面法）
+export function StageVolumeTable({ structure }: { structure: StructureInput }) {
+  const head = ['標高\n(m)', '池底から\n(m)', '水面積 A\n(m²)', '平均面積\n(m²)', '高さ Δh\n(m)', '区間容量\n(m³)', '累計容量\n(m³)']
+  const steps = volumeSteps(stageRows(structure), structure.waterDepthM)
+  const last = head.length - 1
+  const compact = steps.length > 12 ? { fontSize: 8, lineHeight: 1.35 } : {}      // 3.1 を1ページに収める
+  return (
+    <>
+      <Text style={[styles.calcLine, { marginLeft: 14 }]}>標高ごとの水面積から、平均断面法により求める。標高の間の水面積は直線で補間する。最下行は設計水位である。</Text>
+      <View style={styles.table}>
+        <View style={styles.row}>
+          {head.map((t, i) => <Text key={t} style={[i < last ? styles.nHead : styles.nHeadLast, styles.hCell]}>{t}</Text>)}
+        </View>
+        {steps.map((r, k) => {
+          const cells = [f2(r.elevationM), f2(r.depthM), f1(r.areaM2), ...[r.meanAreaM2, r.heightM, r.stepM3].map((v, i) => (v === null ? '－' : i === 1 ? f2(v) : f1(v))), f1(r.volumeM3)]
+          return (
+            <View key={k} style={k === steps.length - 1 ? styles.rowLast : styles.row}>
+              {cells.map((v, i) => <Text key={i} style={[i < last ? styles.nCell : styles.nCellLast, compact]}>{v}</Text>)}
+            </View>
+          )
+        })}
+      </View>
+    </>
+  )
+}
+
 // 3.2 水位－面積曲線及び水位－容量曲線
 export function StageCurvePage({ structure, levels, pageNo }: { structure: StructureInput; levels: StageLevel[]; pageNo: number }) {
   const topM = structure.waterDepthM + structure.freeboardM
   const areaAt = (waterDepthM: number) => calcPoolArea({ ...structure, waterDepthM })
   const volumeAt = (waterDepthM: number) => calcPoolVolume({ ...structure, waterDepthM })
   const over = levels.some((l) => l.depthM > topM + 1e-9)
+  const errors = poolErrors(structure)
+  const top = isIrregular(structure) ? stageRows(structure).at(-1) : undefined
+  const extended = top && Math.max(topM, ...levels.map((l) => l.depthM)) > top.depthM + 1e-6
+  if (errors.length > 0) {
+    return (
+      <Page size="A4" style={styles.page}>
+        <PageChrome pageNo={pageNo} />
+        <Text style={styles.sectionTitle}>3.2 水位－面積曲線及び水位－容量曲線</Text>
+        <Text style={styles.clause}>※ 池の寸法の入力が足りないため、曲線を描けません。</Text>
+      </Page>
+    )
+  }
   const head = ['水位', '池底からの高さ (m)', '水面積 (m²)', '容量 (m³)']
   const rows = [...levels].sort((a, b) => a.depthM - b.depthM)
     .map((l) => [l.label.split(' ')[0], f2(l.depthM), f1(areaAt(l.depthM)), f1(volumeAt(l.depthM))])
@@ -24,7 +63,7 @@ export function StageCurvePage({ structure, levels, pageNo }: { structure: Struc
       <PageChrome pageNo={pageNo} />
       <Text style={styles.sectionTitle}>3.2 水位－面積曲線及び水位－容量曲線</Text>
       <Text style={styles.clause}>1) 水位－面積曲線（H－A 曲線）</Text>
-      <StageChart height={235} topM={topM} valueAt={areaAt} xLabel="水面積 A (m²)" levels={levels} />
+      <StageChart height={235} topM={topM} valueAt={areaAt} breaks={isIrregular(structure) ? stageRows(structure).map((r) => r.depthM) : []} xLabel="水面積 A (m²)" levels={levels} />
       <Text style={styles.clause}>2) 水位－容量曲線（H－V 曲線）</Text>
       <StageChart height={235} topM={topM} valueAt={volumeAt} xLabel="容量 V (m³)　堆砂量を含む" levels={levels} />
       <Text style={styles.clause}>3) 主な水位の水面積及び容量</Text>
@@ -39,6 +78,7 @@ export function StageCurvePage({ structure, levels, pageNo }: { structure: Struc
         ))}
       </View>
       {over && <Text style={[styles.calcLine, { marginLeft: 14 }]}>※ 破線は、池の形状を天端より上に延長した計算上の値である。池の寸法の見直しが必要である。</Text>}
+      {extended && <Text style={[styles.calcLine, { marginLeft: 14 }]}>※ 標高 {f2(top.elevationM)} m より上は水面積の入力がないため、同じ面積のまま鉛直に延ばした値である。</Text>}
     </Page>
   )
 }

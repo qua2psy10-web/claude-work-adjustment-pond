@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { buildChibaForms, newLandUse, newSection, parseElevation, rainfallFormula, sectionFlow } from '../chibaForms'
+import { buildChibaForms, newLandUse, newSection, rainfallFormula, sectionFlow } from '../chibaForms'
+import { parseElevation } from '../stages'
 import { calcGeneral, checkGeneral } from '../general'
 import { calcOutlet } from '../outlet'
 import { newFacility } from '../infiltration'

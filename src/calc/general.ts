@@ -4,9 +4,12 @@ import {
   FREEBOARD_DAM_M, FREEBOARD_EXCAVATED_M, SPILLWAY_FACTOR,
   type GeneralStandard, type SedimentOption,
 } from '../standards/general'
-import type { StructureInput } from '../types'
+import type { DischargeInput, StructureInput } from '../types'
+import type { DischargeCalcResult } from './discharge'
 import { calcPeakFlow, calcRainfallIntensity, calcRequiredStorage, MAX_DURATION_MIN, UNCONVERGED_WARNING } from './hydrology'
 import { calcSpillway, type SpillwayResult } from './spillway'
+import { checkRelease, releaseCondition, withReleaseCheck, type ReleaseCondition } from './releaseCheck'
+import { poolErrors } from './stages'
 import { calcPoolVolume } from './structure'
 import {
   hydrograph, passThrough, rearConcentratedRain, routeStorage, type RoutingResult,
@@ -120,6 +123,8 @@ export interface GeneralResult {
   spillway: SpillwayResult | null
   requiredFreeboardM: number
   exact: ExactResult | null
+  concentrationTimeMin: number
+  condition: ReleaseCondition | null   // 簡便式で最高水位と放流量を判定する条件（厳密計算法では null）
   warnings: string[]
 }
 
@@ -385,7 +390,11 @@ export function calcGeneral(p: {
   if (useExact && p.allowableDischargeM3s <= 0) {
     return { result: null, errors: ['厳密計算法では許容放流量が必要です。許容放流量を入力してください。'] }
   }
-  if (useExact && (p.structure.bottomWidthM <= 0 || p.structure.poolLengthM <= 0)) {
+  const shapeErrors = poolErrors(p.structure)
+  if (useExact && shapeErrors.length > 0) {
+    return { result: null, errors: shapeErrors.map((e) => `③構造設計の池の形状: ${e}`) }
+  }
+  if (useExact && p.structure.shape !== 'irregular' && (p.structure.bottomWidthM <= 0 || p.structure.poolLengthM <= 0)) {
     return { result: null, errors: ['厳密計算法では池の寸法が必要です。③構造設計で池底幅と池長を入力してください。'] }
   }
 
@@ -474,10 +483,24 @@ export function calcGeneral(p: {
       requiredStorageM3: flood.requiredStorageM3 + sedimentM3,
       spillway,
       exact,
+      concentrationTimeMin: p.concentrationTimeMin,
+      condition: exact ? null : releaseCondition(
+        { areaHa: area, runoffDesign: runoff, concentrationTimeMin: p.concentrationTimeMin },
+        { returnPeriodYears: p.returnPeriod, coeff, allowableM3s: p.allowableDischargeM3s, basis: '' }),
       requiredFreeboardM: spillway ? spillway.headM + FREEBOARD_DAM_M : FREEBOARD_EXCAVATED_M,
       warnings,
     },
   }
+}
+
+// 簡便式の池について、最高水位と放流量を判定する
+export function checkGeneralRelease(
+  base: DischargeCalcResult, r: GeneralResult, structure: StructureInput, discharge: DischargeInput,
+): DischargeCalcResult {
+  return withReleaseCheck(base, r.condition && checkRelease({
+    conditions: [r.condition], sedimentM3: r.sedimentM3, structure, discharge,
+    basin: { areaHa: r.basinAreaHa, runoffDesign: r.runoff, concentrationTimeMin: r.concentrationTimeMin },
+  }))
 }
 
 const EPS = 1e-9
@@ -498,8 +521,8 @@ export function checkGeneral(
   const rule = standard.slope[pondType]
   const slopeNote = standard.slopeNote[pondType]
   let slope: StandardCheck
-  if (structure.shape === 'rectangular') {
-    slope = { status: 'unconfirmed', required: '－', note: '矩形断面（直壁）のため勾配の比較は対象外。壁体の構造計算が別途必要' }
+  if (structure.shape === 'rectangular' || (structure.shape === 'irregular' && structure.slopeRatio <= 0)) {
+    slope = { status: 'unconfirmed', required: '－', note: '直壁のため勾配の比較は対象外。壁体の構造計算が別途必要' }
   } else if (!rule) {
     slope = { status: 'unconfirmed', required: '－', note: slopeNote }
   } else {

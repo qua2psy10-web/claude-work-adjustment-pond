@@ -1,4 +1,7 @@
 import { NumberInput } from '../NumberInput'
+import { StagesForm } from './StagesForm'
+import { poolErrors, stageRows } from '../../calc/stages'
+import { calcPoolArea } from '../../calc/structure'
 import type { StructureInput, PoolShape, SlopeLiningType } from '../../types'
 import type { StructureCalcResult } from '../../calc/structure'
 import { CHECK_LABELS, type CheckStatus, type GeneralChecks, type StandardCheck } from '../../calc/general'
@@ -28,6 +31,9 @@ function CheckNote({ check }: { check: StandardCheck }) {
 export function StructureForm({ value, result, requiredStorageM3, requiredFreeboardM, checks, onChange }: Props) {
   const set = <K extends keyof StructureInput>(key: K, v: StructureInput[K]) =>
     onChange({ ...value, [key]: v })
+  const irregular = value.shape === 'irregular'
+  const errors = poolErrors(value)
+  const bottom = irregular ? stageRows(value)[0] : undefined
 
   return (
     <div className="space-y-6">
@@ -40,32 +46,43 @@ export function StructureForm({ value, result, requiredStorageM3, requiredFreebo
               className="w-full border border-gray-300 rounded px-3 py-2 text-sm">
               <option value="rectangular">矩形</option>
               <option value="trapezoidal">台形</option>
+              <option value="irregular">不整形（標高ごとの面積）</option>
             </select>
           </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">池底幅 (m)</label>
-            <NumberInput min={0.5} step={0.1} value={value.bottomWidthM}
-              onChange={(n) => set('bottomWidthM', n || 0)}
-              className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">池長 (m)</label>
-            <NumberInput min={1} step={0.5} value={value.poolLengthM}
-              onChange={(n) => set('poolLengthM', n || 0)}
-              className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
-          </div>
+          {irregular ? <StagesForm value={value.stages} errors={errors} onChange={(stages) => set('stages', stages)} /> : (
+            <>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">池底幅 (m)</label>
+                <NumberInput min={0.5} step={0.1} value={value.bottomWidthM}
+                  onChange={(n) => set('bottomWidthM', n || 0)}
+                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">池長 (m)</label>
+                <NumberInput min={1} step={0.5} value={value.poolLengthM}
+                  onChange={(n) => set('poolLengthM', n || 0)}
+                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
+              </div>
+            </>
+          )}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">設計水深 (m)</label>
             <NumberInput min={0.1} step={0.1} value={value.waterDepthM}
               onChange={(n) => set('waterDepthM', n || 0)}
               className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
+            {bottom && value.waterDepthM > 0 && (
+              <p className="text-xs text-gray-500 mt-1">
+                池底 {bottom.elevationM.toFixed(2)} m、設計水位 {(bottom.elevationM + value.waterDepthM).toFixed(2)} m
+              </p>
+            )}
           </div>
-          {value.shape === 'trapezoidal' && (
+          {value.shape !== 'rectangular' && (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">法面勾配 (1:n)</label>
-              <NumberInput min={0.5} step={0.1} value={value.slopeRatio}
-                onChange={(n) => set('slopeRatio', n || 1.5)}
+              <NumberInput min={irregular ? 0 : 0.5} step={0.1} value={value.slopeRatio} aria-label="法面勾配 (1:n)"
+                onChange={(n) => set('slopeRatio', irregular ? n : n || 1.5)}
                 className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
+              {irregular && <p className="text-xs text-gray-500 mt-1">最も急な所の勾配。基準との比較だけに使い、容量は上の表から求めます。直壁なら空欄にします。</p>}
               {checks && <CheckNote check={checks.slope} />}
             </div>
           )}
@@ -119,8 +136,8 @@ export function StructureForm({ value, result, requiredStorageM3, requiredFreebo
                   <span className="font-mono">{result.totalDepthM} m</span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span className="text-gray-600">天端幅</span>
-                  <span className="font-mono">{result.topWidthM} m</span>
+                  <span className="text-gray-600">{irregular ? '設計水位の水面積' : '天端幅'}</span>
+                  <span className="font-mono">{irregular ? `${Math.round(calcPoolArea(value)).toLocaleString()} m²` : `${result.topWidthM} m`}</span>
                 </div>
               </div>
             </div>

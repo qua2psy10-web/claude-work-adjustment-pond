@@ -1,10 +1,15 @@
 import { Page, Text, View } from '@react-pdf/renderer'
-import { COVERS, COVER_LABELS, DAM_TYPE_LABELS, PERMEABILITY_LABELS } from '../standards/forest'
+import type { ReactNode } from 'react'
+import { COVERS, COVER_LABELS, DAM_TYPE_LABELS, FLOOD_STATUS_LABELS, PERMEABILITY_LABELS } from '../standards/forest'
 import type { ForestDesign, ForestPhase } from '../calc/forest'
+import { isSelected, type FloodResult } from '../calc/forestFlood'
+import type { ReleaseCheck } from '../calc/releaseCheck'
+import { Grid } from './ExactSections'
 import { ItemHeader, ItemRow, PageChrome, styles } from './PondReportPDF'
 
 const f3 = (n: number) => n.toFixed(3)
 const f2 = (n: number) => n.toFixed(2)
+const f1 = (n: number) => n.toFixed(1)
 const PHASES: ForestPhase[] = ['before', 'during', 'after']
 
 // 2.1 流出係数・許容放流量
@@ -65,6 +70,9 @@ export function ForestBasinPage({ forest, notes, pageNo }: { forest: ForestDesig
         {input.agreedDischargeM3s > 0 && (
           <Text style={styles.calcLine}>河川等管理者との協議値 = {f3(input.agreedDischargeM3s)} (m³/s)</Text>
         )}
+        {r.flood?.points.some(isSelected) && (
+          <Text style={styles.calcLine}>水害の防止による放流量 = {f3(Math.min(...r.flood.points.filter(isSelected).map((p) => p.planAllowableM3s)))} (m³/s)　（2.2 による）</Text>
+        )}
         <Text style={styles.calcLine}>∴ 許容放流量 Qa = {f3(r.allowableDischargeM3s)} (m³/s)　（{r.allowableBasis}による）</Text>
       </View>
 
@@ -73,6 +81,112 @@ export function ForestBasinPage({ forest, notes, pageNo }: { forest: ForestDesig
         {[...r.warnings, ...notes].map((w) => <Text key={w} style={styles.calcLine}>・{w}</Text>)}
       </View>
     </Page>
+  )
+}
+
+const L = ({ children }: { children: ReactNode }) => <Text style={styles.calcLine}>{children}</Text>
+
+// 2.2 水害の防止（計画確率年及び n 年確率）
+export function ForestFloodPage({ forest, flood, planYears, pageNo }: { forest: ForestDesign; flood: FloodResult; planYears: number; pageNo: number }) {
+  const { result: r } = forest
+  const { points, conditions } = flood
+  const selected = points.filter(isSelected)
+  const extra = conditions.slice(1)
+  const governing = conditions.reduce((m, c) => (c.storageM3 > m.storageM3 ? c : m))
+  const below = points.some((p) => p.belowTable && isSelected(p))
+  return (
+    <Page size="A4" style={styles.page}>
+      <PageChrome pageNo={pageNo} />
+      <Text style={styles.sectionTitle}>{FLOOD_TITLE}</Text>
+
+      <Text style={styles.clause}>1) 下流の地点の選定</Text>
+      <View style={styles.calcBlock}>
+        <L>開発中及び開発後の 1/{planYears} 年確率のピーク流量を安全に流下させることができず、かつ、ピーク流量の</L>
+        <L>増加率が 1% 以上となる地点を対象とする。対象のうち、調節池からの放流量が最小となる地点と、それより流下</L>
+        <L>能力が著しく小さい地点を選定する。ピーク流量は合理式による。</L>
+        <L>増加率 = a × ( f - f0 ) / ( A × F0 )　　a = {f3(r.basinAreaHa)} (ha)　f0 = {f3(r.runoff.before)}　f = {f3(r.designRunoff)}</L>
+      </View>
+      <Grid heads={['地点', '集水面積 A\n(ha)', '流出係数\nF0', '到達時間\n(min)', '流下能力\n(m³/s)', '開発前 Q0\n(m³/s)', "開発後 Q'\n(m³/s)", '増加率\n(%)']}
+        weights={[1.8, 1, 0.9, 0.9, 0.9, 1, 1, 0.8]}
+        rows={points.map((p) => [
+          p.name, f3(p.input.areaHa), f3(p.input.runoffC), p.input.concentrationTimeMin.toFixed(0), p.input.capacityM3s > 0 ? f3(p.input.capacityM3s) : '－',
+          f3(p.peakBeforeM3s), f3(p.peakAfterM3s), (p.increase * 100).toFixed(1),
+        ])} />
+      <View style={styles.calcBlock}>
+        {points.map((p, i) => <L key={i}>{p.name}：{FLOOD_STATUS_LABELS[p.status]}</L>)}
+      </View>
+
+      <Text style={styles.clause}>2) 地点ごとの調節池からの放流量</Text>
+      {selected.length > 0 ? (
+        <>
+          <View style={styles.calcBlock}>
+            <L>q = Q0 × ( a × f0 ) / ( A × F0 )</L>
+            <L>n 年確率は、地点の開発前ピーク流量が流下能力以下となる最も長い確率年{selected.some((p) => p.input.returnPeriodYears > 0) ? '、又は指定した確率年' : ''}とする。</L>
+          </View>
+          <Grid heads={['地点', '確率年', '降雨強度 r\n(mm/hr)', 'ピーク流量 Q0\n(m³/s)', '放流量 q\n(m³/s)']} weights={[1.8, 0.9, 1.1, 1.2, 1.1]}
+            rows={selected.flatMap((p) => {
+              const intensity = (q: number) => f1((360 * q) / (p.input.runoffC * p.input.areaHa))
+              return [
+                [p.name, `1/${planYears} 年`, intensity(p.peakBeforeM3s), f3(p.peakBeforeM3s), f3(p.planAllowableM3s)],
+                ...(p.returnPeriodYears < planYears
+                  ? [[p.name, `1/${p.returnPeriodYears} 年`, p.belowTable ? '－' : intensity(p.periodPeakM3s), `${f3(p.periodPeakM3s)}${p.belowTable ? ' ※' : ''}`, f3(p.periodAllowableM3s)]] : []),
+              ]
+            })} />
+          {below && (
+            <View style={styles.calcBlock}>
+              <L>※ 流下能力が、降雨強度式のある最短の確率年のピーク流量に満たないため、流下能力の値を用いる（安全側）。</L>
+            </View>
+          )}
+        </>
+      ) : <View style={styles.calcBlock}><L>対象となる地点がないため、水害の防止による許容放流量は設定しない。</L></View>}
+
+      {extra.length > 0 && (
+        <>
+          <Text style={styles.clause}>3) 確率年ごとの許容放流量及び必要調節容量</Text>
+          <Grid heads={['確率年', '降雨強度式\nr = a / (t^n + b)', '流入量 Q\n(m³/s)', '許容放流量 Qa\n(m³/s)', 'rc\n(mm/hr)', '継続時間 t\n(min)', '調節容量 V\n(m³)']}
+            weights={[0.8, 2.3, 0.9, 1.2, 0.9, 1, 1.1]}
+            rows={conditions.map((c) => [
+              `1/${c.returnPeriodYears} 年`, `a=${c.coeff.a} b=${c.coeff.b} n=${c.coeff.n.toFixed(4)}`, f3(c.peakM3s), f3(c.allowableM3s),
+              f2(c.rcMmhr), String(c.durationMin), c.storageM3.toLocaleString(),
+            ])} />
+          <View style={styles.calcBlock}>
+            <L>許容放流量の根拠：{conditions.map((c) => `1/${c.returnPeriodYears} 年 ${c.basis}`).join('、')}</L>
+            <L>V は簡便式 V(t) = ( r - rc / 2 ) × 60 × t × f × a / 360 の最大値である。</L>
+            <L>∴ 洪水調節容量は、最も大きい 1/{governing.returnPeriodYears} 年確率の {governing.storageM3.toLocaleString()} (m³) とする。</L>
+            <L>放流施設が確率年ごとの許容放流量を満たすことは 4.1 で確認する。</L>
+          </View>
+        </>
+      )}
+    </Page>
+  )
+}
+export const FLOOD_TITLE = '2.2 水害の防止のための許容放流量'
+
+// 4.1 簡便式による最高水位と放流量の判定（林地開発・防災調整池で共通）
+export function ReleaseSection({ release, waterDepthM, no }: { release: ReleaseCheck; waterDepthM: number; no: number }) {
+  const { checks } = release
+  const ng = checks.filter((c) => !c.dischargeOk || !c.levelOk)
+  const multi = checks.length > 1
+  return (
+    <View wrap={false}>
+      <Text style={styles.clause}>{no}) {multi ? '確率年ごとの判定（水害の防止）' : '最高水位の判定'}</Text>
+      <View style={styles.calcBlock}>
+        <L>池の貯留量（堆砂量を除く）が、その水位の放流量で必要となる簡便式の調節容量とつり合う水位を最高水位とする。</L>
+      </View>
+      <Grid heads={['確率年', '最高水位\n池底から (m)', '調節容量\n(m³)', '放流量 Q\n(m³/s)', '許容放流量 Qa\n(m³/s)', '判定']} weights={[0.8, 1.1, 1, 1, 1.2, 0.7]}
+        rows={checks.map((c) => [
+          `1/${c.condition.returnPeriodYears} 年`, f2(c.levelM), c.storageM3.toLocaleString(), f3(c.outflowM3s), f3(c.condition.allowableM3s), c.dischargeOk && c.levelOk ? 'OK' : 'NG',
+        ])} />
+      <View style={styles.calcBlock}>
+        {ng.length === 0 && <L>∴ {multi ? 'すべての確率年で、' : ''}最高水位のときの放流量は許容放流量以下、最高水位は設計水深 {f2(waterDepthM)} (m) 以下である。</L>}
+        {checks.some((c) => !c.dischargeOk) && (
+          <L>∴ {checks.filter((c) => !c.dischargeOk).map((c) => `1/${c.condition.returnPeriodYears} 年`).join('、')}確率の放流量が許容放流量を超過している。放流施設の見直しが必要である。</L>
+        )}
+        {checks.some((c) => !c.levelOk) && (
+          <L>∴ {checks.filter((c) => !c.levelOk).map((c) => `1/${c.condition.returnPeriodYears} 年`).join('、')}確率の最高水位が設計水深 {f2(waterDepthM)} (m) を超過している。放流施設又は池形状の見直しが必要である。</L>
+        )}
+      </View>
+    </View>
   )
 }
 

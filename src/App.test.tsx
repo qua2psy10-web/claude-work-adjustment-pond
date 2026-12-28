@@ -27,6 +27,28 @@ describe('林地開発許可基準モード', () => {
     expect(screen.getAllByText('0.959 m³/s').length).toBeGreaterThan(0)
   })
 
+  it('下流の地点を追加すると、n 年確率の許容放流量と放流量を判定する', () => {
+    render(<App />)
+    change(screen.getByLabelText('適用基準'), 'forest')
+    change(screen.getByLabelText('開発前 林地 面積'), '4')
+    change(screen.getByLabelText('開発中 裸地 面積'), '4')
+    change(screen.getByLabelText('開発後 草地 面積'), '4')
+    fireEvent.click(screen.getByText('＋ 下流の地点を追加'))
+    expect(screen.getByText(/地点1: 集水面積.*未入力/)).toBeTruthy()
+    change(screen.getByLabelText('地点1 集水面積 (ha)'), '60')
+    change(screen.getByLabelText('地点1 開発前流出係数'), '0.5')
+    change(screen.getByLabelText('地点1 洪水到達時間 (分)'), '30')
+    change(screen.getByLabelText('地点1 流下能力 (m³/s)'), '7')
+    // 水戸、到達時間30分、a × f0 = 2: 1/30 は 1402/(30^(2/3)+3.48) = 106.7 → 0.593、1/10 は 1765/(30^0.75+8.22) = 83.9 → 0.466
+    expect(screen.getByText('0.593 m³/s')).toBeTruthy()
+    expect(screen.getByText('0.466 m³/s')).toBeTruthy()
+    expect(screen.getByText('選定（影響を最も強く受ける地点）')).toBeTruthy()
+
+    fireEvent.click(screen.getByText(/④ 放流設備/))
+    expect(screen.getByText('確率年ごとの判定（水害の防止）')).toBeTruthy()
+    expect(screen.getByText('1/10')).toBeTruthy()
+  })
+
   it('都道府県を変えると降雨強度式の地域も切り替わる', () => {
     render(<App />)
     change(screen.getByLabelText('適用基準'), 'forest')
@@ -306,4 +328,77 @@ it('構造設計と放流設備の画面に図面を表示する', () => {
   change(screen.getByLabelText('放流管の管底高（ますの位置）'), 'below')
   change(screen.getByLabelText('池底と管底の高低差 (m)'), '0.6')
   expect(screen.getByText('ますの位置の管底高 -0.60 m')).toBeTruthy()
+})
+
+describe('孔径が小さすぎて池の容量が足りなくなる場合', () => {
+  const openState = async (edit: (s: ReturnType<typeof defaultState>) => void) => {
+    const state = defaultState()
+    state.dischargeInput.type = 'orifice'
+    edit(state)
+    render(<App />)
+    fireEvent.change(screen.getByLabelText('案件ファイル'), {
+      target: { files: [new File([serializeProject(state)], '案件.json', { type: 'application/json' })] },
+    })
+    await screen.findByText(/「案件.json」を開きました/)
+    fireEvent.click(screen.getByText(/④ 放流設備/))
+  }
+  const diameter = () => screen.getByText('孔径 (m)').parentElement!.querySelector('input')!
+
+  it('防災調整池の簡便式で、水位超過とし、使える孔径の範囲を示す', async () => {
+    await openState((s) => {
+      s.basic.allowableDischargeM3s = 0.2
+      s.generalInput.areas = { developed: 2 }
+      s.structureInput = { ...s.structureInput, bottomWidthM: 20, poolLengthM: 30, waterDepthM: 2, slopeRatio: 1.5 }
+      s.dischargeInput.orificeDiameterM = 0.25
+    })
+    expect(screen.getByText('✓ 放流量 OK')).toBeTruthy()
+    change(diameter(), '0.1')
+    expect(screen.getByText('✗ 水位超過')).toBeTruthy()
+    expect(screen.getByText(/使える孔径の範囲/)).toBeTruthy()
+    change(diameter(), '0.4')
+    expect(screen.getByText('✗ 放流量超過')).toBeTruthy()
+  })
+
+  it('下流の地点がない林地開発で、水位超過とする', async () => {
+    await openState((s) => {
+      s.basic = { ...s.basic, basis: 'forest', prefecture: 'chiba', rainfallRegion: 'chiba', returnPeriodYears: 30 }
+      s.forestInput.areas.before.forest = 4
+      s.forestInput.areas.during.bare = 4
+      s.forestInput.areas.after.bare = 4
+      s.structureInput = { ...s.structureInput, bottomWidthM: 25, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5 }
+      s.dischargeInput.orificeDiameterM = 0.4
+    })
+    expect(screen.getByText('✓ 放流量 OK')).toBeTruthy()
+    change(diameter(), '0.15')
+    expect(screen.getByText('✗ 水位超過')).toBeTruthy()
+  })
+})
+
+describe('不整形な池', () => {
+  it('標高ごとの面積を入力・貼り付けると、容量を計算する', () => {
+    render(<App />)
+    change(screen.getByLabelText(/^許容放流量/), '0.05')
+    change(screen.getByLabelText(/^開発する土地の面積/), '1')
+    fireEvent.click(screen.getByText(/③ 構造設計/))
+    change(screen.getByDisplayValue('台形'), 'irregular')
+    expect(screen.getByText(/2行以上入力してください/)).toBeTruthy()
+    expect(screen.queryByText(/容量 OK|容量不足/)).toBeNull()
+
+    change(screen.getByLabelText('標高 1行目'), '22')
+    change(screen.getByLabelText('水面積 1行目'), '800')
+    change(screen.getByLabelText('標高 2行目'), '24')
+    change(screen.getByLabelText('水面積 2行目'), '1000')
+    expect(screen.getAllByText('1,800 m³').length).toBeGreaterThan(0)          // 設計水深 2 m
+    expect(screen.getByText('模式断面図')).toBeTruthy()
+
+    fireEvent.paste(screen.getByLabelText('標高 1行目'), { clipboardData: { getData: () => '標高\t面積\n10\t1,000\n11\t1,200\n13\t1,600' } })
+    expect((screen.getByLabelText('標高 3行目') as HTMLInputElement).value).toBe('13')
+    expect(screen.getAllByText('2,400 m³').length).toBeGreaterThan(0)          // 1100 + (1200 + 1400) / 2
+    const long = Array.from({ length: 21 }, (_, i) => `${i}\t${100 + i}`).join('\n')
+    fireEvent.paste(screen.getByLabelText('標高 1行目'), { clipboardData: { getData: () => long } })
+    expect(screen.getByText(/21行あり.*取り込んでいません/)).toBeTruthy()
+    expect((screen.getByLabelText('標高 3行目') as HTMLInputElement).value).toBe('13')
+    fireEvent.click(screen.getByLabelText('3行目を削除'))
+    expect(screen.getByText(/設計水位（標高 12.00 m）が/)).toBeTruthy()
+  })
 })
