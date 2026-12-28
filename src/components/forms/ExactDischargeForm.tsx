@@ -17,7 +17,7 @@ interface Props {
 
 const inputCls = 'w-full border border-gray-300 rounded px-3 py-2 text-sm'
 
-function Num({ label, value, step, onChange }: { label: string; value: number; step: number; onChange: (n: number) => void }) {
+export function Num({ label, value, step, onChange }: { label: string; value: number; step: number; onChange: (n: number) => void }) {
   return (
     <label className="block">
       <span className="block text-sm font-medium text-gray-700 mb-1">{label}</span>
@@ -26,7 +26,7 @@ function Num({ label, value, step, onChange }: { label: string; value: number; s
   )
 }
 
-function ShapeSelect({ label, value, onChange }: { label: string; value: OrificeShape; onChange: (s: OrificeShape) => void }) {
+export function ShapeSelect({ label, value, onChange }: { label: string; value: OrificeShape; onChange: (s: OrificeShape) => void }) {
   return (
     <label className="block">
       <span className="block text-sm font-medium text-gray-700 mb-1">{label}</span>

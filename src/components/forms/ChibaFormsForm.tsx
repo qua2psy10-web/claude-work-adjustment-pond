@@ -11,6 +11,7 @@ interface Props {
   value: ChibaFormsInput
   projectName: string
   forms: ChibaForms | null
+  isPlan1: boolean             // 雨水排水計画その1で計算している
   isDam: boolean
   returnPeriods: number[]
   onChange: (v: ChibaFormsInput) => void
@@ -73,7 +74,7 @@ function RowsInput<T extends object>({ name, rows, columns, create, max, addLabe
   )
 }
 
-export function ChibaFormsForm({ value: x, projectName, forms, isDam, returnPeriods, onChange }: Props) {
+export function ChibaFormsForm({ value: x, projectName, forms, isPlan1, isDam, returnPeriods, onChange }: Props) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   // 入力した内容を消さないよう、行の削除と同時に入力中の文字も捨てる
@@ -171,21 +172,22 @@ export function ChibaFormsForm({ value: x, projectName, forms, isDam, returnPeri
         {area('overview', '雨水排水計画の概要', '例: 開発地区の流末に調整池を整備する。')}
       </Section>
 
-      <Section title="様式-2・3　方針と前提条件">
+      <Section title={isPlan1 ? '様式-2　方針と前提条件' : '様式-2・3　方針と前提条件'}>
+        {isPlan1 && <p className="text-xs text-gray-500">①で雨水排水計画その1を選んでいるため、様式-2はその1に○をつけ、様式-3は省略します。</p>}
         <Grid>
-          {select('policy', '雨水排水計画の方針', [['plan2', '雨水排水計画その2'], ['temporary', '暫定調整池']])}
+          {!isPlan1 && select('policy', '雨水排水計画の方針', [['plan2', '雨水排水計画その2'], ['temporary', '暫定調整池']])}
           {select('directKind', '直接流出域の有無', [['', '選択してください'], ['none', 'なし'], ['unaltered', 'あり（改変なし）'], ['altered', 'あり（改変あり）']], '調整池を通らずに下流へ流れる区域')}
           {number('directHa', '直接流出域面積 (ha)', 0.01, '①の流域面積に含まない区域の面積')}
           {number('outsideHa', '地区外流入面積 (ha)', 0.01, '①の流域面積のうち、開発地区の外から流入する面積')}
-          {select('qcBasis', '許容放流比流量の考え方', [['', '選択してください'], ['minimum', '地域毎の下限値を使用'], ['capacity', '放流先河川の流下能力から算定']], '流下能力から算定する場合は様式-3も作成します')}
-          <Field label="放流先河川の計画規模" note="河川の計画降雨による流出量の比流量に使用">
+          {!isPlan1 && select('qcBasis', '許容放流比流量の考え方', [['', '選択してください'], ['minimum', '地域毎の下限値を使用'], ['capacity', '放流先河川の流下能力から算定']], '流下能力から算定する場合は様式-3も作成します')}
+          <Field label="放流先河川の計画規模" note={`河川の計画降雨による流出量の比流量に使用${isPlan1 ? '（調整池を計画する場合は省略できます）' : ''}`}>
             <select className={cls} value={x.riverYears} onChange={(e) => set('riverYears', Number(e.target.value))}>
               <option value={0}>選択してください</option>
               {[...(x.riverYears === 0 || returnPeriods.includes(x.riverYears) ? [] : [x.riverYears]), ...returnPeriods].map((y) => <option key={y} value={y}>1/{y} 年</option>)}
             </select>
           </Field>
         </Grid>
-        {x.qcBasis === 'capacity' && (
+        {!isPlan1 && x.qcBasis === 'capacity' && (
           <>
             <div>
               <p className="text-sm font-medium text-gray-700 mb-2">放流先河川の断面（様式-3）</p>
@@ -205,7 +207,7 @@ export function ChibaFormsForm({ value: x, projectName, forms, isDam, returnPeri
         )}
       </Section>
 
-      <Section title="様式-5　調整池">
+      <Section title={isPlan1 ? '様式-4・5(2)　調整池' : '様式-5　調整池'}>
         <Grid>
           {text('pondName', '調整池名称')}
           {text('bedTp', '調整池底の標高 (TP.m)', { placeholder: '例: 14.50', note: 'HWL、天端高、オリフィス敷高などの標高はこの値から求めます。負の値も入力できます' })}

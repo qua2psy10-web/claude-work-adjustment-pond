@@ -11,6 +11,7 @@ import { calcSpillway, type SpillwayResult } from './spillway'
 import { checkRelease, releaseCondition, withReleaseCheck, type ReleaseCondition } from './releaseCheck'
 import { poolErrors } from './stages'
 import { calcPoolVolume } from './structure'
+import { calcPlan1, type Plan1Result } from './plan1'
 import {
   hydrograph, passThrough, rearConcentratedRain, routeStorage, type RoutingResult,
 } from './routing'
@@ -34,6 +35,7 @@ export interface GeneralInput {
   pondType: DamType
   spillwayWidthM: number
   storageMethod: StorageMethod    // 厳密計算法を標準とする県でのみ有効
+  plan1Area: string               // その１の区域。'' = 未選択
   orificeShape: OrificeShape      // 1段目（最下段）。敷高は設計堆砂面
   orificeDiameterM: number        // 円形の内径。0 = 許容放流量から自動設定
   orificeWidthM: number           // 矩形の幅・高さのどちらかが 0 なら、許容放流量から正方形で自動設定
@@ -47,7 +49,8 @@ export interface GeneralInput {
   gravel: GravelInput             // 同上（砕石空隙貯留浸透施設）
 }
 
-export type StorageMethod = 'exact' | 'simplified'
+// plan1 = 千葉県の雨水排水計画その１（地域別の1ha当たりの容量）
+export type StorageMethod = 'exact' | 'simplified' | 'plan1'
 
 // 確率年ごとの許容放流量
 export interface PeriodAllowable { returnPeriodYears: number; allowableM3s: number }
@@ -123,8 +126,9 @@ export interface GeneralResult {
   spillway: SpillwayResult | null
   requiredFreeboardM: number
   exact: ExactResult | null
+  plan1: Plan1Result | null
   concentrationTimeMin: number
-  condition: ReleaseCondition | null   // 簡便式で最高水位と放流量を判定する条件（厳密計算法では null）
+  condition: ReleaseCondition | null   // 簡便式で最高水位と放流量を判定する条件（厳密計算法と雨水排水計画その１では null）
   warnings: string[]
 }
 
@@ -140,7 +144,7 @@ export const ORIFICE_COEFF_DEFAULT = 0.6
 export const defaultGeneralInput = (): GeneralInput => ({
   areas: {}, capRunoff: false, sedimentOption: '', sedimentYears: 0, sedimentAreaHa: 0,
   pondType: 'excavated', spillwayWidthM: 3,
-  storageMethod: 'exact', orificeShape: 'rect', orificeDiameterM: 0, orificeWidthM: 0, orificeHeightM: 0,
+  storageMethod: 'exact', plan1Area: '', orificeShape: 'rect', orificeDiameterM: 0, orificeWidthM: 0, orificeHeightM: 0,
   orificeCount: 1, orificeCoeff: ORIFICE_COEFF_DEFAULT, upperOrifices: [], extraPeriods: [],
   infiltration: defaultInfiltrationInput(),
   onsite: defaultOnsiteInput(),
@@ -398,6 +402,18 @@ export function calcGeneral(p: {
     return { result: null, errors: ['厳密計算法では池の寸法が必要です。③構造設計で池底幅と池長を入力してください。'] }
   }
 
+  const plan1Standard = input.storageMethod === 'plan1' ? standard.plan1 : null
+  const plan1Area = plan1Standard?.areas.find((a) => a.id === input.plan1Area)
+  if (plan1Standard && !plan1Area) {
+    return { result: null, errors: ['雨水排水計画その1の区域（1ha当たりの必要洪水調節容量）を選択してください。'] }
+  }
+  if (plan1Standard && shapeErrors.length > 0) {
+    return { result: null, errors: shapeErrors.map((e) => `③構造設計の池の形状: ${e}`) }
+  }
+  if (plan1Standard && p.structure.shape !== 'irregular' && (p.structure.bottomWidthM <= 0 || p.structure.poolLengthM <= 0)) {
+    return { result: null, errors: ['オリフィスの計算には池の寸法が必要です。③構造設計で池底幅と池長を入力してください。'] }
+  }
+
   // 面積による加重平均
   const runoffRaw = standard.surfaces.reduce((s, c, i) => s + c.runoff * areas[i], 0) / area
   const runoff = input.capRunoff && standard.runoffCap !== null ? Math.min(runoffRaw, standard.runoffCap) : runoffRaw
@@ -405,8 +421,9 @@ export function calcGeneral(p: {
   const zones = useExact ? calcZones(input, standard, areas, runoff / runoffRaw) : null
   if (zones?.error) return { result: null, errors: [zones.error] }
 
+  const allowableM3s = plan1Standard ? plan1Standard.dischargeRate * area : p.allowableDischargeM3s
   const simplified = calcRequiredStorage({
-    basinAreaHa: area, runoffCoefficient: runoff, allowableDischargeM3s: p.allowableDischargeM3s,
+    basinAreaHa: area, runoffCoefficient: runoff, allowableDischargeM3s: allowableM3s,
     concentrationTimeMin: p.concentrationTimeMin, rainfall: coeff,
   })
 
@@ -422,10 +439,19 @@ export function calcGeneral(p: {
     periods: [{ returnPeriodYears: p.returnPeriod, allowableM3s: p.allowableDischargeM3s, coeff }, ...extra.periods],
     direct: zones.direct, onsite: zones.onsite, gravel: zones.gravel,
   }) : null
-  const flood = exact ? {
+  const circle = input.orificeShape === 'circle'
+  const plan1 = plan1Standard && plan1Area ? calcPlan1({
+    standard: plan1Standard, area: plan1Area, basinAreaHa: area, sedimentM3, structure: p.structure,
+    orifice: {
+      shape: input.orificeShape, widthM: circle ? input.orificeDiameterM : input.orificeWidthM,
+      heightM: circle ? input.orificeDiameterM : input.orificeHeightM,
+      count: Math.max(1, Math.round(input.orificeCount)), coeff: input.orificeCoeff || ORIFICE_COEFF_DEFAULT,
+    },
+  }) : null
+  const flood = exact || plan1 ? {
     ...simplified,
-    requiredStorageM3: storageOf(exact.routing),
-    criticalDurationMin: Math.round(exact.routing.maxTimeMin),
+    requiredStorageM3: exact ? storageOf(exact.routing) : plan1!.floodStorageM3,
+    criticalDurationMin: exact ? Math.round(exact.routing.maxTimeMin) : 0,
     rainfallIntensityMmhr: calcRainfallIntensity(p.concentrationTimeMin, coeff),
   } : simplified
 
@@ -436,7 +462,7 @@ export function calcGeneral(p: {
   })
 
   const warnings: string[] = []
-  if (p.returnPeriod < standard.standardReturnPeriod) {
+  if (!plan1 && p.returnPeriod < standard.standardReturnPeriod) {
     warnings.push(`確率年 1/${p.returnPeriod} 年は県の標準（1/${standard.standardReturnPeriod} 年）より短い設定です。${standard.returnPeriodNote}`)
   }
   if (sediment.id !== autoId && standard.sedimentArea === 'first') {
@@ -444,12 +470,21 @@ export function calcGeneral(p: {
   }
   if (sedimentArea > area + 0.0005) warnings.push('堆砂量の対象面積が流域面積を超えています。')
   if (flood.requiredStorageM3 > 0) {
-    if (!exact && flood.criticalDurationMin >= MAX_DURATION_MIN) warnings.push(UNCONVERGED_WARNING)
-    if (p.allowableDischargeM3s / area < 0.02) {
+    if (!exact && !plan1 && flood.criticalDurationMin >= MAX_DURATION_MIN) warnings.push(UNCONVERGED_WARNING)
+    if (allowableM3s / area < 0.02) {
       warnings.push('許容放流比流量が 0.02 m³/s/ha 未満です。排水に長時間を要するため、容量の割増しを管理者と協議してください。')
     }
   }
-  if (standard.exactMethod && !exact) {
+  if (plan1) {
+    warnings.push(plan1Standard!.note)
+    const facilities = [input.infiltration.enabled && '浸透施設', input.onsite.enabled && 'オンサイト貯留施設', input.gravel.enabled && '砕石空隙貯留浸透施設'].filter(Boolean)
+    if (facilities.length > 0) {
+      warnings.push(`その1は調整池だけを計画する場合の方法で、${facilities.join('・')}を計画する場合には適用できません（手引 第2条の解説）。厳密計算法を選択してください。`)
+    }
+    if (input.extraPeriods.length > 0) warnings.push('その1では確率年ごとの許容放流量を判定しません。')
+    if (input.upperOrifices.length > 0) warnings.push('その1ではオリフィスの2段目以上を見込みません。')
+    warnings.push(...plan1.warnings)
+  } else if (standard.exactMethod && !exact) {
     warnings.push('手引の標準は厳密計算法（後方集中型・24時間）です。簡便式の適用の可否を河川管理者と事前に協議してください。')
     if (input.infiltration.enabled) warnings.push('簡便式では浸透施設の効果を見込みません。')
     if (input.onsite.enabled) warnings.push('簡便式ではオンサイト貯留施設の効果を見込みません。')
@@ -483,8 +518,9 @@ export function calcGeneral(p: {
       requiredStorageM3: flood.requiredStorageM3 + sedimentM3,
       spillway,
       exact,
+      plan1,
       concentrationTimeMin: p.concentrationTimeMin,
-      condition: exact ? null : releaseCondition(
+      condition: exact || plan1 ? null : releaseCondition(
         { areaHa: area, runoffDesign: runoff, concentrationTimeMin: p.concentrationTimeMin },
         { returnPeriodYears: p.returnPeriod, coeff, allowableM3s: p.allowableDischargeM3s, basis: '' }),
       requiredFreeboardM: spillway ? spillway.headM + FREEBOARD_DAM_M : FREEBOARD_EXCAVATED_M,

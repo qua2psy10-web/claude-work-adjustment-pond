@@ -26,6 +26,10 @@ export interface SlopeRule {
   pondSpecific: boolean     // 調整池を対象とした規定か（false = 一般ののり面基準）
 }
 
+// 雨水排水計画その１の、地域別の必要洪水調節容量
+export interface StorageArea { id: string; rate: number; places: string }   // rate: m³/ha
+export interface Plan1Standard { dischargeRate: number; areas: StorageArea[]; note: string }
+
 export interface GeneralStandard {
   title: string
   surfaces: [SurfaceClass, SurfaceClass]
@@ -39,6 +43,7 @@ export interface GeneralStandard {
   spillwayCoeff: number               // 余水吐の越流の流量係数
   freeboardConfirmed: boolean
   exactMethod: boolean                // 厳密計算法（貯留追跡計算）を標準とする
+  plan1: Plan1Standard | null         // 地域別の容量による簡便な方法（千葉県の手引 第4条）
   outletPipe: boolean                 // 放流管の口径の規定がある
   slope: Record<DamType, SlopeRule | null>
   slopeNote: Record<DamType, string>
@@ -72,6 +77,7 @@ export const GENERAL_STANDARDS: Record<string, GeneralStandard> = {
     spillwayCoeff: 1.6,
     freeboardConfirmed: false,
     exactMethod: false,
+    plan1: null,
     outletPipe: false,
     slope: {
       excavated: null,
@@ -108,6 +114,16 @@ export const GENERAL_STANDARDS: Record<string, GeneralStandard> = {
     spillwayCoeff: 1.8,               // 手引の解説（6-4）式
     freeboardConfirmed: true,
     exactMethod: true,
+    // 手引 図4-1 宅地開発に伴う調節池地域別洪水調節容量図。市町村名は図にある合併前の名称
+    plan1: {
+      dischargeRate: 0.025,
+      areas: [
+        { id: '1300', rate: 1300, places: '千葉市、野田市、関宿町、流山市、柏市、沼南町、我孫子市、松戸市、市川市、浦安市、鎌ケ谷市、船橋市、習志野市、八千代市、白井市、印西市、本埜村、印旛村、栄町、成田市、富里市、酒々井町、佐倉市、四街道市、八街市、富津市。市原市・袖ケ浦市・木更津市・君津市は東京湾側の一部' },
+        { id: '1450', rate: 1450, places: '神崎町、下総町、大栄町、佐原市、小見川町、栗源町、山田町、東庄町、干潟町、多古町、芝山町、八日市場市、野栄町、光町、横芝町、松尾町、山武町、成東町、蓮沼村、東金市、大網白里町、九十九里町、茂原市、白子町、長生村、一宮町、睦沢町、長柄町、長南町。市原市・袖ケ浦市・木更津市・君津市は内陸側の一部' },
+        { id: '1600', rate: 1600, places: '銚子市、旭市、海上町、飯岡町、岬町、夷隅町、大原町、御宿町、勝浦市、大多喜町、天津小湊町、鴨川市、鋸南町、富山町、富浦町、丸山町、和田町、館山市、千倉町、白浜町' },
+      ],
+      note: '市町村名は手引の図4-1 にある合併前の名称です。市原市、袖ケ浦市、木更津市、君津市は市内で区域が分かれます。境界の近くでは、図4-1 の原図と河川管理者への確認により決めてください。',
+    },
     outletPipe: true,
     slope: {
       excavated: null,

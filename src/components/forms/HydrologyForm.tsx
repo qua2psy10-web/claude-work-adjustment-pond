@@ -25,6 +25,7 @@ export function HydrologyForm({ value, basic, result, forest, general, onChange 
   const runoffCoeff = (forest?.result.designRunoff ?? general?.result.runoff)?.toFixed(3) ?? '－'
   const design = forest?.result ?? general?.result
   const exact = general?.result.exact
+  const plan1 = general?.result.plan1
 
   return (
     <div className="space-y-6">
@@ -53,7 +54,7 @@ export function HydrologyForm({ value, basic, result, forest, general, onChange 
             <div>流域面積: <strong>{basic.basinAreaHa.toFixed(3)} ha</strong></div>
             <div>流出係数 C: <strong>{runoffCoeff}</strong></div>
             <div>確率年: <strong>{basic.returnPeriodYears} 年</strong></div>
-            <div>許容放流量: <strong>{isForest ? basic.allowableDischargeM3s.toFixed(3) : basic.allowableDischargeM3s} m³/s</strong></div>
+            <div>許容放流量: <strong>{isForest || plan1 ? basic.allowableDischargeM3s.toFixed(3) : basic.allowableDischargeM3s} m³/s</strong></div>
           </div>
         </div>
         <div className="space-y-4">
@@ -63,6 +64,7 @@ export function HydrologyForm({ value, basic, result, forest, general, onChange 
               <ResultRow label={exact ? '最大降雨強度 r' : '降雨強度 r'} value={result.rainfallIntensityMmhr.toFixed(1)} unit="mm/hr" />
               <ResultRow label="計画流出量 Q" value={result.peakFlowM3s.toFixed(3)} unit="m³/s" />
               {(exact?.infiltration || exact?.onsite || exact?.gravel) && <ResultRow label="調整池への最大流入量（流出抑制後）" value={exact.peakInflowM3s.toFixed(3)} unit="m³/s" />}
+              {plan1 && <ResultRow label="1ha当たりの必要洪水調節容量" value={plan1.area.rate.toLocaleString()} unit="m³/ha" />}
               {exact && <ResultRow label="最大放流量" value={exact.routing.maxOutflowM3s.toFixed(3)} unit="m³/s" />}
               {forest && <ResultRow label="開発前ピーク流量 Q0" value={forest.result.peakBeforeM3s.toFixed(3)} unit="m³/s" />}
               {design && (
@@ -72,7 +74,7 @@ export function HydrologyForm({ value, basic, result, forest, general, onChange 
                 </>
               )}
               <ResultRow label="必要貯留量 V" value={result.requiredStorageM3.toLocaleString()} unit="m³" />
-              <ResultRow label={exact ? '最高水位となる時刻' : '臨界継続時間'} value={String(result.criticalDurationMin)} unit="分" />
+              {!plan1 && <ResultRow label={exact ? '最高水位となる時刻' : '臨界継続時間'} value={String(result.criticalDurationMin)} unit="分" />}
             </div>
           ) : (
             <div className="text-sm text-gray-400 bg-gray-50 rounded p-4">

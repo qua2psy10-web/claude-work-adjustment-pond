@@ -17,10 +17,11 @@ export function projectDrawings(p: {
   const structure = state.structureInput
   const design = forest?.result ?? general?.result ?? null
   const exact = general?.result.exact ?? null
+  const plan1 = general?.result.plan1 ?? null
   const levels = stageLevels({ structure, design, exact })
   const bedM = (design && depthForVolume(structure, design.sedimentM3)) ?? 0
   const works = dischargeWorks({
-    structure, discharge: state.dischargeInput, exact, outlet,
+    structure, discharge: state.dischargeInput, exact, plan1Orifice: plan1?.orifice ?? null, outlet,
     spillway: design?.spillway ?? null,
     spillwayWidthM: forest?.input.spillwayWidthM ?? general?.input.spillwayWidthM ?? 0,
     shaft: state.outletInput.shaftSpillway,
