@@ -9,6 +9,7 @@ import type { DischargeCalcResult } from './discharge'
 import { calcPeakFlow, calcRainfallIntensity, calcRequiredStorage, MAX_DURATION_MIN, UNCONVERGED_WARNING } from './hydrology'
 import { calcSpillway, type SpillwayResult } from './spillway'
 import { checkRelease, releaseCondition, withReleaseCheck, type ReleaseCondition } from './releaseCheck'
+import { poolErrors } from './stages'
 import { calcPoolVolume } from './structure'
 import { calcPlan1, type Plan1Result } from './plan1'
 import {
@@ -393,7 +394,11 @@ export function calcGeneral(p: {
   if (useExact && p.allowableDischargeM3s <= 0) {
     return { result: null, errors: ['厳密計算法では許容放流量が必要です。許容放流量を入力してください。'] }
   }
-  if (useExact && (p.structure.bottomWidthM <= 0 || p.structure.poolLengthM <= 0)) {
+  const shapeErrors = poolErrors(p.structure)
+  if (useExact && shapeErrors.length > 0) {
+    return { result: null, errors: shapeErrors.map((e) => `③構造設計の池の形状: ${e}`) }
+  }
+  if (useExact && p.structure.shape !== 'irregular' && (p.structure.bottomWidthM <= 0 || p.structure.poolLengthM <= 0)) {
     return { result: null, errors: ['厳密計算法では池の寸法が必要です。③構造設計で池底幅と池長を入力してください。'] }
   }
 
@@ -402,7 +407,10 @@ export function calcGeneral(p: {
   if (plan1Standard && !plan1Area) {
     return { result: null, errors: ['雨水排水計画その1の区域（1ha当たりの必要洪水調節容量）を選択してください。'] }
   }
-  if (plan1Standard && (p.structure.bottomWidthM <= 0 || p.structure.poolLengthM <= 0)) {
+  if (plan1Standard && shapeErrors.length > 0) {
+    return { result: null, errors: shapeErrors.map((e) => `③構造設計の池の形状: ${e}`) }
+  }
+  if (plan1Standard && p.structure.shape !== 'irregular' && (p.structure.bottomWidthM <= 0 || p.structure.poolLengthM <= 0)) {
     return { result: null, errors: ['オリフィスの計算には池の寸法が必要です。③構造設計で池底幅と池長を入力してください。'] }
   }
 
@@ -549,8 +557,8 @@ export function checkGeneral(
   const rule = standard.slope[pondType]
   const slopeNote = standard.slopeNote[pondType]
   let slope: StandardCheck
-  if (structure.shape === 'rectangular') {
-    slope = { status: 'unconfirmed', required: '－', note: '矩形断面（直壁）のため勾配の比較は対象外。壁体の構造計算が別途必要' }
+  if (structure.shape === 'rectangular' || (structure.shape === 'irregular' && structure.slopeRatio <= 0)) {
+    slope = { status: 'unconfirmed', required: '－', note: '直壁のため勾配の比較は対象外。壁体の構造計算が別途必要' }
   } else if (!rule) {
     slope = { status: 'unconfirmed', required: '－', note: slopeNote }
   } else {

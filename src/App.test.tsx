@@ -382,3 +382,32 @@ describe('孔径が小さすぎて池の容量が足りなくなる場合', () =
     expect(screen.getByText('✗ 水位超過')).toBeTruthy()
   })
 })
+
+describe('不整形な池', () => {
+  it('標高ごとの面積を入力・貼り付けると、容量を計算する', () => {
+    render(<App />)
+    change(screen.getByLabelText(/^許容放流量/), '0.05')
+    change(screen.getByLabelText(/^開発する土地の面積/), '1')
+    fireEvent.click(screen.getByText(/③ 構造設計/))
+    change(screen.getByDisplayValue('台形'), 'irregular')
+    expect(screen.getByText(/2行以上入力してください/)).toBeTruthy()
+    expect(screen.queryByText(/容量 OK|容量不足/)).toBeNull()
+
+    change(screen.getByLabelText('標高 1行目'), '22')
+    change(screen.getByLabelText('水面積 1行目'), '800')
+    change(screen.getByLabelText('標高 2行目'), '24')
+    change(screen.getByLabelText('水面積 2行目'), '1000')
+    expect(screen.getAllByText('1,800 m³').length).toBeGreaterThan(0)          // 設計水深 2 m
+    expect(screen.getByText('模式断面図')).toBeTruthy()
+
+    fireEvent.paste(screen.getByLabelText('標高 1行目'), { clipboardData: { getData: () => '標高\t面積\n10\t1,000\n11\t1,200\n13\t1,600' } })
+    expect((screen.getByLabelText('標高 3行目') as HTMLInputElement).value).toBe('13')
+    expect(screen.getAllByText('2,400 m³').length).toBeGreaterThan(0)          // 1100 + (1200 + 1400) / 2
+    const long = Array.from({ length: 21 }, (_, i) => `${i}\t${100 + i}`).join('\n')
+    fireEvent.paste(screen.getByLabelText('標高 1行目'), { clipboardData: { getData: () => long } })
+    expect(screen.getByText(/21行あり.*取り込んでいません/)).toBeTruthy()
+    expect((screen.getByLabelText('標高 3行目') as HTMLInputElement).value).toBe('13')
+    fireEvent.click(screen.getByLabelText('3行目を削除'))
+    expect(screen.getByText(/設計水位（標高 12.00 m）が/)).toBeTruthy()
+  })
+})

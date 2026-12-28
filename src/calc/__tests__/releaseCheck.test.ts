@@ -7,7 +7,7 @@ import { calcForest, checkForestRelease, defaultForestInput } from '../forest'
 import { calcGeneral, checkGeneralRelease, defaultGeneralInput } from '../general'
 
 const pond = (x: Partial<StructureInput> = {}): StructureInput =>
-  ({ shape: 'trapezoidal', bottomWidthM: 25, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5, lining: 'concrete', freeboardM: 1, ...x })
+  ({ shape: 'trapezoidal', bottomWidthM: 25, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5, stages: [], lining: 'concrete', freeboardM: 1, ...x })
 const orifice = (orificeDiameterM: number, orificeCount = 1): DischargeInput => ({ type: 'orifice', orificeDiameterM, orificeCount, weirLengthM: 1 })
 const base = (d: DischargeInput, s: StructureInput, allowableDischargeM3s: number) =>
   calcDischargeResult({ ...d, waterDepthM: s.waterDepthM, allowableDischargeM3s })

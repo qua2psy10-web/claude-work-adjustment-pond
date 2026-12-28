@@ -207,8 +207,9 @@ export function TimePanels({ panels, width = 470, panelHeight, xMax, xStep, xLab
 }
 
 // 水位－面積、水位－容量の曲線。縦軸が池底からの水位。主な水位は右側にまとめて示す
-export function StageChart({ width = 470, height, labelWidth = 130, topM, valueAt, xLabel, levels }: {
+export function StageChart({ width = 470, height, labelWidth = 130, topM, valueAt, xLabel, levels, breaks = [] }: {
   width?: number; height: number; labelWidth?: number
+  breaks?: number[]                              // 曲線が折れる高さ（小段の前後の値も描く）
   topM: number                                   // 天端の高さ。これより上は破線で延長する
   valueAt: (depthM: number) => number
   xLabel: string
@@ -223,6 +224,7 @@ export function StageChart({ width = 470, height, labelWidth = 130, topM, valueA
   const sx = (v: number) => mL + (v / xScale.max) * pw
   const sy = (h: number) => mT + ph - (h / yScale.max) * ph
   const curve = (from: number, to: number) => Array.from({ length: 41 }, (_, i) => from + ((to - from) * i) / 40)
+    .concat(breaks.flatMap((h) => [h, h + 1e-6]).filter((h) => h > from && h < to)).sort((a, b) => a - b)
     .map((h) => `${sx(valueAt(h))},${sy(h)}`).join(' ')
   const labelY = spreadLabels(levels.map((l) => sy(l.depthM)), 10, mT + ph)
   const digits = yScale.step < 0.1 ? 2 : 1

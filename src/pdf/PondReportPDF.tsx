@@ -2,7 +2,8 @@ import {
   Document, Page, Text, View, StyleSheet, Font,
 } from '@react-pdf/renderer'
 import type { AppState, HydrologyResult } from '../types'
-import type { StructureCalcResult } from '../calc/structure'
+import { calcPoolArea, type StructureCalcResult } from '../calc/structure'
+import { isIrregular, poolErrors, stageRows } from '../calc/stages'
 import type { DischargeCalcResult } from '../calc/discharge'
 import type { OutletResult } from '../calc/outlet'
 import { OutletSection } from './OutletSection'
@@ -14,7 +15,7 @@ import { CHECK_LABELS, type GeneralDesign } from '../calc/general'
 import type { ForestDesign } from '../calc/forest'
 import type { ProjectDrawings } from '../drawings'
 import { XYChart } from './charts'
-import { StageCurvePage, SummaryPage } from './SummarySections'
+import { StageCurvePage, StageVolumeTable, SummaryPage } from './SummarySections'
 import { DrawingPages, DrawingPdf } from './DrawingPages'
 import { FLOOD_TITLE, ForestBasinPage, ForestFloodPage, ForestSpillwaySection, ReleaseSection } from './ForestSections'
 import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
@@ -203,6 +204,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const planStorageM3 = fr?.planStorageM3 ?? floodStorageM3
   const periodsTitle = `${sec(3)} 確率年ごとの放流量`
   const { levels } = drawings
+  const topWidthM = structureResult?.topWidthM ?? 0
 
   // 必要調節容量の計算過程表（20分刻み）
   const storageRows = coeff
@@ -224,7 +226,13 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
       })
     : []
 
-  const shapeLabel = structureInput.shape === 'rectangular' ? '矩形' : '台形'
+  const irregular = isIrregular(structureInput)
+  const shapeLabel = irregular ? '不整形' : structureInput.shape === 'rectangular' ? '矩形' : '台形'
+  const vertical = structureInput.shape === 'rectangular' || (irregular && structureInput.slopeRatio <= 0)
+  const slopeText = vertical ? '－' : `1:${structureInput.slopeRatio}`
+  const stages = irregular && poolErrors(structureInput).length === 0 ? stageRows(structureInput) : []
+  const designAreaM2 = stages.length > 0 ? calcPoolArea(structureInput) : 0
+  const pondTitle = irregular ? '6.1 調整池断面図（模式図）' : '6.1 調整池平面図・断面図'
   const dischargeTypeLabel =
     exact ? orificeTypeLabel(exact)
     : plan1 ? `オリフィス（${ORIFICE_SHAPE_LABELS[plan1.orifice.shape]}）`
@@ -288,7 +296,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <View style={styles.tocRow}><Text style={styles.tocSection}>5.1 設計値の一覧</Text><Text style={styles.tocPage}>{7 + extra + periods + split}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>5.2 計算結果のまとめ</Text><Text style={styles.tocPage}>{8 + extra + periods + split}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocChapter}>6章 図面</Text><Text style={styles.tocPage}>{9 + extra + periods + split}</Text></View>
-        <View style={styles.tocRow}><Text style={styles.tocSection}>6.1 調整池平面図・断面図</Text><Text style={styles.tocPage}>{9 + extra + periods + split}</Text></View>
+        <View style={styles.tocRow}><Text style={styles.tocSection}>{pondTitle}</Text><Text style={styles.tocPage}>{9 + extra + periods + split}</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocSection}>6.2 放流施設構造図</Text><Text style={styles.tocPage}>{10 + extra + periods + split}</Text></View>
         {appendix.map((t) => <View key={t.key} style={styles.tocRow}><Text style={styles.tocChapter}>{t.title}</Text><Text style={styles.tocPage}>{t.page}</Text></View>)}
       </Page>
@@ -501,21 +509,33 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <Text style={styles.clause}>1) 貯留施設情報</Text>
         <View style={styles.table}>
           <KVRow label="断面形状" value={shapeLabel} />
-          <KVRow label="池底幅 B (m)" value={f2(structureInput.bottomWidthM)} />
-          <KVRow label="池長 L (m)" value={f2(structureInput.poolLengthM)} />
+          {irregular ? (
+            <>
+              <KVRow label="池底の標高 (m)" value={stages.length > 0 ? f2(stages[0].elevationM) : '－'} />
+              <KVRow label="設計水位の標高 (m)" value={stages.length > 0 ? f2(stages[0].elevationM + structureInput.waterDepthM) : '－'} />
+            </>
+          ) : (
+            <>
+              <KVRow label="池底幅 B (m)" value={f2(structureInput.bottomWidthM)} />
+              <KVRow label="池長 L (m)" value={f2(structureInput.poolLengthM)} />
+            </>
+          )}
           <KVRow label="設計水深 h (m)" value={f2(structureInput.waterDepthM)} />
-          <KVRow label="法面勾配" value={structureInput.shape === 'rectangular' ? '－' : `1 : ${structureInput.slopeRatio}`} />
+          <KVRow label="法面勾配" value={slopeText} />
           <KVRow label="余裕高 (m)" value={f2(structureInput.freeboardM)} last />
         </View>
 
-        <Text style={styles.clause}>2) 断面図{drawings.pond ? `　　${drawings.pond.cross.scale}` : ''}</Text>
-        {drawings.pond && <DrawingPdf drawing={drawings.pond.cross} />}
+        {!irregular && <Text style={styles.clause}>2) 断面図{drawings.pond ? `　　${drawings.pond.cross.scale}` : ''}</Text>}
+        {!irregular && drawings.pond && <DrawingPdf drawing={drawings.pond.cross} />}
 
         {structureResult ? (
           <>
-            <Text style={styles.clause}>3) 容量計算</Text>
+            <Text style={styles.clause}>{irregular ? 2 : 3}) 容量計算</Text>
+            {irregular && <StageVolumeTable structure={structureInput} />}
             <View style={styles.calcBlock}>
-              {structureInput.shape === 'rectangular' ? (
+              {irregular ? (
+                <Text style={styles.calcLine}>V' = Σ {'{'} ( A1 + A2 ) / 2 × Δh {'}'} = {fi(structureResult.actualVolumeM3)} (m³)</Text>
+              ) : structureInput.shape === 'rectangular' ? (
                 <>
                   <Text style={styles.calcLine}>V' = B × h × L</Text>
                   <Text style={styles.calcLine}>
@@ -526,13 +546,13 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
               ) : (
                 <>
                   <Text style={styles.calcLine}>
-                    天端幅 T = B + 2 × n × h = {f2(structureInput.bottomWidthM)} + 2 × {structureInput.slopeRatio} × {f2(structureInput.waterDepthM)} = {f2(structureResult.topWidthM)} (m)
+                    天端幅 T = B + 2 × n × h = {f2(structureInput.bottomWidthM)} + 2 × {structureInput.slopeRatio} × {f2(structureInput.waterDepthM)} = {f2(topWidthM)} (m)
                   </Text>
                   <Text style={styles.calcLine}>
-                    断面積 A = ( B + T ) / 2 × h = ( {f2(structureInput.bottomWidthM)} + {f2(structureResult.topWidthM)} ) / 2 × {f2(structureInput.waterDepthM)} = {f2(((structureInput.bottomWidthM + structureResult.topWidthM) / 2) * structureInput.waterDepthM)} (m²)
+                    断面積 A = ( B + T ) / 2 × h = ( {f2(structureInput.bottomWidthM)} + {f2(topWidthM)} ) / 2 × {f2(structureInput.waterDepthM)} = {f2(((structureInput.bottomWidthM + topWidthM) / 2) * structureInput.waterDepthM)} (m²)
                   </Text>
                   <Text style={styles.calcLine}>
-                    V' = A × L = {f2(((structureInput.bottomWidthM + structureResult.topWidthM) / 2) * structureInput.waterDepthM)} × {f2(structureInput.poolLengthM)} = {fi(structureResult.actualVolumeM3)} (m³)
+                    V' = A × L = {f2(((structureInput.bottomWidthM + topWidthM) / 2) * structureInput.waterDepthM)} × {f2(structureInput.poolLengthM)} = {fi(structureResult.actualVolumeM3)} (m³)
                   </Text>
                 </>
               )}
@@ -541,7 +561,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
               </Text>
             </View>
 
-            <Text style={styles.clause}>4) 容量の判定</Text>
+            <Text style={styles.clause}>{irregular ? 3 : 4}) 容量の判定</Text>
             <View style={styles.table}>
               <ItemHeader />
               <ItemRow item="必要貯留量 V（堆砂量を含む）" unit="m³" value={hydrologyResult ? fi(hydrologyResult.requiredStorageM3) : '－'} />
@@ -693,9 +713,15 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
             note={planStorageM3 < floodStorageM3 ? 'n 年確率の容量で決まる（2.2）' : ''} />
           {design && <ItemRow item="　うち設計堆砂量 Vs" unit="m³" value={fi(design.sedimentM3)} />}
           <ItemRow item="断面形状" unit="－" value={shapeLabel} />
-          <ItemRow item="池底幅 B" unit="m" value={f2(structureInput.bottomWidthM)} />
-          <ItemRow item="池長 L" unit="m" value={f2(structureInput.poolLengthM)} />
-          <ItemRow item="法面勾配" unit="－" value={structureInput.shape === 'rectangular' ? '－' : `1:${structureInput.slopeRatio}`} />
+          {irregular ? (
+            <ItemRow item="池底の標高" unit="m" value={stages.length > 0 ? f2(stages[0].elevationM) : '－'} />
+          ) : (
+            <>
+              <ItemRow item="池底幅 B" unit="m" value={f2(structureInput.bottomWidthM)} />
+              <ItemRow item="池長 L" unit="m" value={f2(structureInput.poolLengthM)} />
+            </>
+          )}
+          <ItemRow item="法面勾配" unit="－" value={slopeText} />
           <ItemRow item="設計水深 h" unit="m" value={f2(structureInput.waterDepthM)} />
           <ItemRow item="余裕高" unit="m" value={f2(structureInput.freeboardM)} />
           {fr && (
@@ -711,7 +737,9 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           )}
           {design?.spillway && <ItemRow item="余水吐設計流量" unit="m³/s" value={f3(design.spillway.dischargeM3s)} note={`${design.spillway.returnPeriod}年確率 × ${design.spillway.factor}`} />}
           <ItemRow item="全深" unit="m" value={structureResult ? f2(structureResult.totalDepthM) : '－'} />
-          <ItemRow item="天端幅 T" unit="m" value={structureResult ? f2(structureResult.topWidthM) : '－'} />
+          {irregular
+            ? <ItemRow item="設計水位の水面積" unit="m²" value={stages.length > 0 ? fi(designAreaM2) : '－'} />
+            : <ItemRow item="天端幅 T" unit="m" value={structureResult ? f2(topWidthM) : '－'} />}
           <ItemRow item="貯留容量 V'" unit="m³" value={structureResult ? fi(structureResult.actualVolumeM3) : '－'} />
           <ItemRow
             item="容量の判定"
@@ -755,7 +783,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           ['洪水到達時間', `${f1(hydrologyInput.concentrationTimeMin)} min`],
           ['許容放流量 Qa', `${f3(basic.allowableDischargeM3s)} m³/s`],
           ...extraPeriods.map((x): [string, string] => [`　〃 1/${x.returnPeriodYears}年`, `${f3(x.allowableM3s)} m³/s`]),
-          ['池の形状', `${shapeLabel}　B ${f2(structureInput.bottomWidthM)} × L ${f2(structureInput.poolLengthM)} m${structureInput.shape === 'rectangular' ? '' : `　1:${structureInput.slopeRatio}`}`],
+          ['池の形状', irregular ? `不整形　設計水位の水面積 ${fi(designAreaM2)} m²` : `${shapeLabel}　B ${f2(structureInput.bottomWidthM)} × L ${f2(structureInput.poolLengthM)} m${structureInput.shape === 'rectangular' ? '' : `　1:${structureInput.slopeRatio}`}`],
           ['設計水深 / 余裕高', `${f2(structureInput.waterDepthM)} m / ${f2(structureInput.freeboardM)} m`],
           ...(exact && exact.orifices.length > 0
             ? orificeRows(exact, '放流施設').map(({ orifice: o, item, sill }): [string, string] =>
@@ -792,7 +820,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
               series={[{ label: 'V(t)', points: curveRows.map(({ t, v }) => ({ x: t, y: v })) }]} legendPos="tl" />
           ) : null}
       />
-      <DrawingPages pond={drawings.pond} works={drawings.works} pageNo={9 + extra + periods + split} />
+      <DrawingPages title={pondTitle} pond={drawings.pond} works={drawings.works} pageNo={9 + extra + periods + split} />
       <AppendixPages tables={appendix} />
     </Document>
   )

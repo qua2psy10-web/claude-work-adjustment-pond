@@ -1,4 +1,5 @@
-import type { PoolShape } from '../types'
+import type { PoolShape, PoolStage } from '../types'
+import { stageAt, stageDepthForVolume, stageTable } from './stages'
 
 interface PoolVolumeParams {
   shape: PoolShape
@@ -6,11 +7,15 @@ interface PoolVolumeParams {
   poolLengthM: number
   slopeRatio: number  // 1:n の n
   waterDepthM: number
+  stages?: PoolStage[]
 }
+
+const rowsOf = (stages: PoolStage[] | undefined) => (stages ? stageTable(stages).rows : [])
 
 // 池の貯留容量を計算する
 export function calcPoolVolume(params: PoolVolumeParams): number {
   const { shape, bottomWidthM, poolLengthM, slopeRatio, waterDepthM } = params
+  if (shape === 'irregular') return stageAt(rowsOf(params.stages), waterDepthM).volumeM3
   if (shape === 'rectangular') {
     return bottomWidthM * waterDepthM * poolLengthM
   }
@@ -21,13 +26,15 @@ export function calcPoolVolume(params: PoolVolumeParams): number {
 }
 
 // 水深 h のときの水面積。容量の式と同じく、長さ方向の端は鉛直とする
-export function calcPoolArea({ shape, bottomWidthM, poolLengthM, slopeRatio, waterDepthM }: PoolVolumeParams): number {
+export function calcPoolArea({ shape, bottomWidthM, poolLengthM, slopeRatio, waterDepthM, stages }: PoolVolumeParams): number {
+  if (shape === 'irregular') return stageAt(rowsOf(stages), waterDepthM).areaM2
   return (bottomWidthM + (shape === 'rectangular' ? 0 : 2 * slopeRatio * waterDepthM)) * poolLengthM
 }
 
 // 容量が volumeM3 になる水深。池の寸法が未入力で求まらないときは null
 export function depthForVolume(pool: Omit<PoolVolumeParams, 'waterDepthM'>, volumeM3: number): number | null {
   const { shape, bottomWidthM: b, poolLengthM, slopeRatio } = pool
+  if (shape === 'irregular') return stageDepthForVolume(rowsOf(pool.stages), volumeM3)
   if (volumeM3 <= 0) return 0
   if (poolLengthM <= 0) return null
   const area = volumeM3 / poolLengthM          // 断面積 = b h + n h²
@@ -44,22 +51,23 @@ interface StructureInputCalc {
   slopeRatio: number
   freeboardM: number
   requiredStorageM3: number
+  stages?: PoolStage[]
 }
 
 export interface StructureCalcResult {
   actualVolumeM3: number
   waterDepthM: number
   totalDepthM: number
-  topWidthM: number
+  topWidthM: number | null   // 不整形な池では定まらない
   isCapacityOk: boolean
 }
 
 // 構造設計の計算結果をまとめて返す
 // 設計者が寸法（幅・長さ・水深）を入力 → 実容量を計算 → 必要貯留量と比較
 export function calcStructureResult(params: StructureInputCalc): StructureCalcResult {
-  const { shape, bottomWidthM, poolLengthM, waterDepthM, slopeRatio, freeboardM, requiredStorageM3 } = params
+  const { shape, bottomWidthM, waterDepthM, slopeRatio, freeboardM, requiredStorageM3 } = params
 
-  const actualVolumeM3 = calcPoolVolume({ shape, bottomWidthM, poolLengthM, slopeRatio, waterDepthM })
+  const actualVolumeM3 = calcPoolVolume(params)
   const topWidthM = shape === 'rectangular'
     ? bottomWidthM
     : bottomWidthM + 2 * slopeRatio * waterDepthM
@@ -69,7 +77,7 @@ export function calcStructureResult(params: StructureInputCalc): StructureCalcRe
     actualVolumeM3: Math.round(actualVolumeM3),
     waterDepthM,
     totalDepthM: Math.round(totalDepthM * 100) / 100,
-    topWidthM: Math.round(topWidthM * 100) / 100,
+    topWidthM: shape === 'irregular' ? null : Math.round(topWidthM * 100) / 100,
     isCapacityOk: Math.round(actualVolumeM3) >= requiredStorageM3,
   }
 }

@@ -7,7 +7,7 @@ import { GENERAL_STANDARDS } from '../../standards/general'
 import { CHIBA_RAINFALL } from '../../standards/rainfall'
 import type { StructureInput } from '../../types'
 
-const pond: StructureInput = { shape: 'rectangular', bottomWidthM: 30, poolLengthM: 50, waterDepthM: 3, slopeRatio: 1.5, lining: 'concrete', freeboardM: 1.2 }
+const pond: StructureInput = { shape: 'rectangular', bottomWidthM: 30, poolLengthM: 50, waterDepthM: 3, slopeRatio: 1.5, stages: [], lining: 'concrete', freeboardM: 1.2 }
 
 const run = (input: Partial<GeneralInput>, structure = pond, pref = 'chiba') => calcGeneral({
   input: { ...defaultGeneralInput(), areas: { impervious: 2, pervious: 1, developed: 3 }, storageMethod: 'plan1', plan1Area: '1300', ...input },
@@ -53,6 +53,13 @@ describe('雨水排水計画その1（千葉県の手引 第4条）', () => {
     expect(w).not.toContain('簡便式')
     expect(run({}, { ...pond, waterDepthM: 0.2 }).result!.warnings.join()).toContain('設計堆砂面が設計水深以上')
     expect(run({}, pond, 'ibaraki').result!.plan1).toBeNull()
+  })
+
+  it('不整形な池でも計算でき、水面積の表が足りないときは知らせる', () => {
+    const irregular = { ...pond, shape: 'irregular' as const, bottomWidthM: 0, poolLengthM: 0, stages: [{ elevation: '10', areaM2: 1500 }, { elevation: '15', areaM2: 1500 }] }
+    // 水面積が一定なら、同じ面積の矩形の池と一致する
+    expect(run({}, irregular).result!.plan1!.orifice).toEqual(run({}).result!.plan1!.orifice)
+    expect(run({}, { ...irregular, stages: [] }).errors.join()).toContain('③構造設計の池の形状')
   })
 
   it('様式-4 を作成し、様式-3 と 5(1) は作成しない', () => {

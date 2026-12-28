@@ -46,7 +46,7 @@ describe('縮尺', () => {
 
 describe('調整池の図面', () => {
   it('平面図の外形が、天端幅と池長の縮尺どおりになる', () => {
-    const { plan } = chiba().drawings.pond!
+    const plan = chiba().drawings.pond!.plan!
     const outline = plan.shapes.find((s) => s.kind === 'path' && s.closed && s.width === 1.2)!
     if (outline.kind !== 'path') throw new Error()
     const [a, b, c] = outline.points, k = ptPerM(scaleOf(plan))
@@ -59,6 +59,14 @@ describe('調整池の図面', () => {
     expect(textsOf(drawings.pond!.cross)).toEqual(expect.arrayContaining([
       '天端 3.60 m', '設計水位 3.00 m', `最高水位 ${exact.highWaterDepthM.toFixed(2)} m`, `設計堆砂面 ${exact.sedimentDepthM.toFixed(2)} m`,
     ]))
+  })
+  it('不整形な池は模式断面図だけを描き、面積と主な水位を示す', () => {
+    const { pond } = chiba((s) => {
+      Object.assign(s.structureInput, { shape: 'irregular', stages: [{ elevation: '10', areaM2: 900 }, { elevation: '14', areaM2: 1600 }] })
+    }).drawings
+    expect([pond!.plan, pond!.long]).toEqual([null, null])
+    expect(textsOf(pond!.cross)).toEqual(expect.arrayContaining(['池底の水面積 900 m²', '天端の水面積 1,530 m²', '設計水位 3.00 m']))
+    expect(pond!.notes.join()).toContain('模式図')
   })
   it('池の寸法が未入力なら描かない', () => {
     const state = defaultState()

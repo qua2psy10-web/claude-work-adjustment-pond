@@ -118,7 +118,7 @@ describe('水害の防止の許容放流量', () => {
 
 describe('水害の防止の放流量の判定', () => {
   const structure: StructureInput = {
-    shape: 'trapezoidal', bottomWidthM: 25, poolLengthM: 60, waterDepthM: 2.5, slopeRatio: 1.5, lining: 'concrete', freeboardM: 0.3,
+    shape: 'trapezoidal', bottomWidthM: 25, poolLengthM: 60, waterDepthM: 2.5, slopeRatio: 1.5, stages: [], lining: 'concrete', freeboardM: 0.3,
   }
   const orifice = (orificeDiameterM: number): DischargeInput => ({ type: 'orifice', orificeDiameterM, orificeCount: 1, weirLengthM: 1 })
   const r = run([point({ capacityM3s: 6.3 })], { sedimentYears: 1 })

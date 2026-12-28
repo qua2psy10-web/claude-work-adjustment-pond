@@ -7,6 +7,7 @@ import type { RainfallCoefficients } from '../standards/rainfall'
 import { prefectureStandards } from '../standards/ibaraki'
 import { GENERAL_STANDARDS } from '../standards/general'
 import { calcPeakFlow, calcRainfallIntensity } from './hydrology'
+import { isIrregular, parseElevation, stageRows } from './stages'
 import { calcPoolArea, calcPoolVolume, depthForVolume } from './structure'
 import { FACILITY_TYPES, type FacilityResult, type FacilityType } from './infiltration'
 import { GRAVEL_SAFETY } from './gravel'
@@ -133,12 +134,6 @@ const fixed = (digits: number) => (n: number) =>
   n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 const f1 = fixed(1), f2 = fixed(2), f3 = fixed(3), f0 = fixed(0)
 const some = (n: number, f: (n: number) => string) => (n > 0 ? f(n) : '')
-
-// 標高の入力。空欄や数値でないものは null
-export function parseElevation(text: string): number | null {
-  const s = text.normalize('NFKC').replace(/[−‐―－]/g, '-').trim()
-  return /^[+-]?\d+(\.\d+)?$/.test(s) ? Number(s) : null
-}
 
 const FRACTIONS: [number, string][] = [[1 / 2, '1/2'], [3 / 5, '3/5'], [2 / 3, '2/3'], [3 / 4, '3/4'], [4 / 5, '4/5']]
 export function rainfallFormula({ a, b, n }: RainfallCoefficients): string {
@@ -286,6 +281,13 @@ export function buildChibaForms(p: {
     warnings.push(`洪水調節容量 ${f0(Math.floor(volumeM3))} m³ が、必要洪水調節容量 ${f0(g.floodStorageM3)} m³ に足りません。③構造設計を見直してください。`)
   }
   const bed = elevation('調整池底の標高', x.bedTp), foundation = elevation('基礎地盤の標高', x.foundationTp)
+  if (isIrregular(pool) && bed !== null) {
+    // 池底からの高さで入力した表（池底が 0）は比べない
+    const lowest = stageRows(pool)[0]?.elevationM ?? 0
+    if (lowest !== 0 && Math.abs(lowest - bed) > 0.005) {
+      warnings.push(`調整池底の標高（${f2(bed)} m）が、③構造設計の水面積の表で最も低い標高（${f2(lowest)} m）と違います。`)
+    }
+  }
   const tp = (h: number) => (bed === null ? '' : f2(bed + h))
   const dam = input.pondType !== 'excavated'
   const headM = spillway?.headM ?? 0

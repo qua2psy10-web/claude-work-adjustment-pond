@@ -8,7 +8,7 @@ import { defaultInfiltrationInput, newFacility } from '../infiltration'
 import { defaultOnsiteInput } from '../onsite'
 
 const pond: StructureInput = {
-  shape: 'trapezoidal', bottomWidthM: 20, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5, lining: 'concrete', freeboardM: 0.3,
+  shape: 'trapezoidal', bottomWidthM: 20, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5, stages: [], lining: 'concrete', freeboardM: 0.3,
 }
 
 const run = (
@@ -203,7 +203,7 @@ it('面積が未入力ならエラーを返す', () => {
 
 describe('checkGeneral', () => {
   const st: StructureInput = {
-    shape: 'trapezoidal', bottomWidthM: 5, poolLengthM: 20, waterDepthM: 2, slopeRatio: 1.5, lining: 'concrete', freeboardM: 0.3,
+    shape: 'trapezoidal', bottomWidthM: 5, poolLengthM: 20, waterDepthM: 2, slopeRatio: 1.5, stages: [], lining: 'concrete', freeboardM: 0.3,
   }
   const { ibaraki, chiba } = GENERAL_STANDARDS
 

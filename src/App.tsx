@@ -17,6 +17,7 @@ import { GENERAL_STANDARDS } from './standards/general'
 import { calcGeneral, checkGeneral, checkGeneralRelease, type GeneralDesign } from './calc/general'
 import { calcForest, checkForestRelease, type ForestDesign } from './calc/forest'
 import { calcStructureResult } from './calc/structure'
+import { poolErrors } from './calc/stages'
 import { buildChibaForms } from './calc/chibaForms'
 import { calcOutlet } from './calc/outlet'
 import { calcDischargeResult, exactDischargeResult, plan1DischargeResult } from './calc/discharge'
@@ -24,6 +25,7 @@ import {
   autosave, defaultState, loadAutosave, MAX_FILE_BYTES, parseProject, projectFileName, serializeProject, type ParsedProject,
 } from './project'
 import { projectDrawings } from './drawings'
+import { pondFigures } from './drawings/pond'
 import { DrawingSvg } from './components/drawings/DrawingSvg'
 import type { AppState, BasicConditions, HydrologyResult } from './types'
 import type { StructureCalcResult } from './calc/structure'
@@ -188,7 +190,7 @@ export default function App() {
   }, [isForest, forest, general])
 
   const structureResult = useMemo<StructureCalcResult | null>(() => {
-    if (!hydrologyResult) return null
+    if (!hydrologyResult || poolErrors(state.structureInput).length > 0) return null
     return calcStructureResult({
       ...state.structureInput,
       requiredStorageM3: hydrologyResult.requiredStorageM3,
@@ -312,10 +314,9 @@ export default function App() {
             {activeTab === 3 && drawings.pond && (
               <div className="space-y-4 border-t border-gray-200 pt-6 mt-6">
                 <h3 className="text-sm font-semibold text-gray-700">図面（報告書の 6.1 と同じ図）</h3>
-                <DrawingSvg title="平面図" drawing={drawings.pond.plan} />
-                <DrawingSvg title="横断図（A－A）" drawing={drawings.pond.cross} />
-                <DrawingSvg title="縦断図（B－B）" drawing={drawings.pond.long} />
-                <p className="text-xs text-gray-500">放流施設と余水吐の位置は計算で定めていないため、仮に下流側の端に描いています。縮尺は報告書に表示します。</p>
+                {pondFigures(drawings.pond).map((f) => <DrawingSvg key={f.title} title={f.title} drawing={f.drawing} />)}
+                {drawings.pond.notes.map((n) => <p key={n} className="text-xs text-gray-500">※ {n}</p>)}
+                <p className="text-xs text-gray-500">縮尺は報告書に表示します。</p>
               </div>
             )}
             {activeTab === 4 && general?.result.exact && (
