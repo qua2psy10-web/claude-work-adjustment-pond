@@ -1,4 +1,4 @@
-import { rectOrificeDischarge } from './routing'
+import { largestSize, rectOrificeDischarge } from './routing'
 
 // 調整池のオリフィス（矩形・円形、複数段）
 //   矩形: 千葉県「手引の解説」（5-8）式
@@ -68,6 +68,38 @@ export function circleOrificeDischarge(d: number, count: number, coeff: number, 
   return q * count
 }
 
+const FIELDS = 9
+// 貯留追跡で何度も呼ぶための、水位（池底から）→ 合計放流量の関数。寸法で決まる係数を先に求めておく。値は totalDischarge と同じ
+export function dischargeFn(orifices: PondOrifice[]): (levelM: number) => number {
+  const open = orifices.filter((o) => o.widthM > 0 && o.heightM > 0)
+  const k = new Float64Array(open.length * FIELDS)
+  open.forEach((o, i) => {
+    const circle = o.shape === 'circle', d = o.heightM
+    const lo = 1.2 * d, hi = 1.8 * d
+    const area = circle ? (Math.PI * d * d) / 4 : o.widthM * d
+    const pipe = o.count * o.coeff * area * Math.sqrt(2 * GRAVITY)
+    const weir = o.count * WEIR_COEFF * (circle ? Math.pow(d, 2.5) : o.widthM)
+    const atLo = circle ? weir * circleWeirTable[TABLE_N] : weir * lo * Math.sqrt(lo)
+    k.set([o.sillM, lo, hi, d / 2, weir, pipe, atLo, (pipe * Math.sqrt(hi - d / 2) - atLo) / (hi - lo),
+      circle ? TABLE_N / (TABLE_MAX * d) : 0], i * FIELDS)
+  })
+  return (levelM) => {
+    let sum = 0
+    for (let i = 0; i < k.length; i += FIELDS) {
+      const h = levelM - k[i]
+      if (h <= 0) continue
+      if (h >= k[i + 2]) sum += k[i + 5] * Math.sqrt(h - k[i + 3])
+      else if (h > k[i + 1]) sum += k[i + 6] + k[i + 7] * (h - k[i + 1])
+      else if (k[i + 8] === 0) sum += k[i + 4] * h * Math.sqrt(h)
+      else {
+        const p = Math.min(TABLE_N, h * k[i + 8]), j = Math.min(TABLE_N - 1, Math.floor(p))
+        sum += k[i + 4] * (circleWeirTable[j] + (circleWeirTable[j + 1] - circleWeirTable[j]) * (p - j))
+      }
+    }
+    return sum
+  }
+}
+
 // 池底からの水位 levelM のときの放流量
 export function stageDischarge(o: PondOrifice, levelM: number): number {
   const h = levelM - o.sillM
@@ -116,6 +148,7 @@ export function resolveUpperOrifices(inputs: UpperOrificeInput[], bedM: number, 
 export function sizeLowestOrifice(p: {
   ratioOf: (k: number, sizeM: number, withUpper: boolean) => number
   cases: number; hasUpper: boolean
+  guessMm: number                 // 探し始めの寸法
 }): number {
   const cache = new Map<string, number>()
   const ratio = (k: number, mm: number, withUpper: boolean) => {
@@ -126,28 +159,36 @@ export function sizeLowestOrifice(p: {
   }
   // 直前に超過したものから調べ、1つでも超えたら打ち切る
   const order = Array.from({ length: p.cases }, (_, k) => k)
-  const fits = (mm: number, withUpper: boolean) => {
-    const failed = order.findIndex((k) => ratio(k, mm, withUpper) > 1)
+  const fits = (mm: number) => {
+    const failed = order.findIndex((k) => ratio(k, mm, true) > 1)
     if (failed > 0) order.unshift(...order.splice(failed, 1))
     return failed < 0
   }
-  const bisect = (from: number, to: number, withUpper: boolean) => {
+  const bisect = (from: number, to: number) => {
     let lo = from, hi = to
     while (hi - lo > 1) {
       const mm = Math.floor((lo + hi) / 2)
-      if (fits(mm, withUpper)) lo = mm; else hi = mm
+      if (fits(mm)) lo = mm; else hi = mm
     }
     return lo
   }
-  const alone = bisect(0, MAX_ORIFICE_M * 1000, false)
+  const alone = largestSize(MAX_ORIFICE_M * 1000, p.guessMm, (mm) => {
+    // 1つでも超えたら、その値で次の寸法を決める
+    let worst = 0
+    for (const k of order) {
+      worst = Math.max(worst, ratio(k, mm, false))
+      if (worst > 1) break
+    }
+    return worst
+  })
   if (!p.hasUpper || alone <= 0) return alone / 1000
 
   const step = Math.max(1, Math.ceil(alone / 20))
   const sizes = (from: number, to: number, by: number) =>
     Array.from({ length: Math.max(0, Math.floor((from - Math.max(1, to)) / by) + 1) }, (_, i) => from - i * by)
   const scan = (list: number[], by: number): number | null => {
-    const mm = list.find((x) => fits(x, true))
-    return mm === undefined ? null : mm === list[0] ? mm : bisect(mm, mm + by, true)
+    const mm = list.find((x) => fits(x))
+    return mm === undefined ? null : mm === list[0] ? mm : bisect(mm, mm + by)
   }
   const least = (list: number[]) => {
     const worst = list.map((mm) => Math.max(...order.map((k) => ratio(k, mm, true))))

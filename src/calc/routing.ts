@@ -61,9 +61,9 @@ export function rainfallSteps(rain: number[], tc: number): RainfallStep[] {
 // オリフィス放流量（手引の解説 5-8 式）
 export function rectOrificeDischarge({ widthM: b, heightM: d, count, coeff }: RectOrifice, h: number): number {
   if (h <= 0 || b <= 0 || d <= 0) return 0
-  const weir = (x: number) => WEIR_REGIME_COEFF * b * Math.pow(x, 1.5)
-  const orifice = (x: number) => coeff * d * b * Math.sqrt(2 * GRAVITY * (x - d / 2))
   const lo = 1.2 * d, hi = 1.8 * d
+  const weir = (x: number) => WEIR_REGIME_COEFF * b * x * Math.sqrt(x)
+  const orifice = (x: number) => coeff * d * b * Math.sqrt(2 * GRAVITY * (x - d / 2))
   const q = h <= lo ? weir(h)
     : h >= hi ? orifice(h)
     : weir(lo) + ((orifice(hi) - weir(lo)) * (h - lo)) / (hi - lo)
@@ -111,6 +111,26 @@ function solveIncreasing(g: (x: number) => number, hi: number): number {
   return a
 }
 
+// 前の時刻の水深とその変化から見当を付け、割線法で g(x) = 0 を求める。水深は少しずつ変わるため、多くは3回ほどで求まる
+// 解をはさむ範囲から外れたときや収束しないときは null（solveIncreasing で求め直す）
+const guess = { slope: 0 }
+function solveNear(g: (x: number) => number, start: number, slope: number): number | null {
+  let lo = 0, hi = Infinity, m = slope
+  let x = start, fx = g(x)
+  for (let i = 0; i < 12; i++) {
+    if (fx === 0) { guess.slope = m; return x }
+    if (fx > 0) hi = x; else lo = x
+    const next = x - fx / m
+    if (!(next > lo && next < hi)) return null
+    if (Math.abs(next - x) <= DEPTH_TOLERANCE_M) { guess.slope = m; return next }
+    const f = g(next)
+    const s = (f - fx) / (next - x)
+    if (s > 0) m = s
+    x = next; fx = f
+  }
+  return null
+}
+
 export function routeStorage(p: {
   rain: number[]; tc: number
   inflow: number[]          // 計算間隔ごとの流入量（hydrograph の値）
@@ -125,7 +145,7 @@ export function routeStorage(p: {
   const dtSec = (tc / sub) * 60
   // 越流のある浅い貯留は、側溝内で貯留量がほぼ 0 となり中央差分では振動するため、後退差分で解く
   const theta = fullDepthM === undefined ? 0.5 : 1
-  let h = 0, v = 0, qi = 0, qo = 0
+  let h = 0, v = 0, qi = 0, qo = 0, before = 0, slope = 0
   const rows: RoutingRow[] = [{ t: 0, rainMmhr: 0, inflowM3s: 0, outflowM3s: 0, depthM: 0, volumeM3: 0 }]
   const max = { maxOutflowM3s: 0, maxDepthM: 0, maxVolumeM3: 0, maxTimeMin: 0, maxOverflowM3s: 0 }
   const outflow = [0]
@@ -136,7 +156,17 @@ export function routeStorage(p: {
     // 連続式の中央差分: V' + Δt/2・Qo(H') = V + Δt・(Qi の平均) − Δt/2・Qo(H)
     const rhs = Math.max(0, v + dtSec * ((qi + qiNext) / 2 - (1 - theta) * qo))
     const g = (x: number) => volumeAt(x) + theta * dtSec * dischargeAt(x) - rhs
-    h = solveIncreasing(g, Math.max(0.1, h * 1.1))
+    const expected = 2 * h - before
+    const near = slope > 0 && expected > 0 ? solveNear(g, expected, slope) : null
+    before = h
+    if (near === null) {
+      h = solveIncreasing(g, Math.max(0.1, h * 1.1))
+      const d = Math.max(1e-6, h * 1e-4)
+      slope = (g(h + d) - g(h)) / d
+    } else {
+      h = near
+      slope = guess.slope
+    }
     let overflow = 0
     if (fullDepthM !== undefined && h > fullDepthM) {
       h = fullDepthM
@@ -216,12 +246,29 @@ const MAX_ORIFICE_M = 5
 export function sizeSquareOrifice(
   route: (o: RectOrifice) => RoutingResult, allowableM3s: number, count: number, coeff: number,
 ): RectOrifice {
-  let lo = 0, hi = MAX_ORIFICE_M * 1000
-  while (hi - lo > 1) {
-    const mm = Math.floor((lo + hi) / 2)
-    const size = mm / 1000
-    if (route({ widthM: size, heightM: size, count, coeff }).maxOutflowM3s <= allowableM3s) lo = mm
-    else hi = mm
+  const size = largestSize(MAX_ORIFICE_M * 1000, orificeGuessMm(allowableM3s, count), (mm) =>
+    route({ widthM: mm / 1000, heightM: mm / 1000, count, coeff }).maxOutflowM3s / allowableM3s) / 1000
+  return { widthM: size, heightM: size, count, coeff }
+}
+
+// 水深 1.5 m ほどで流量 q を流す寸法。探し始めの見当に使う
+export const orificeGuessMm = (qM3s: number, count: number) => Math.sqrt(qM3s / count / 3.3) * 1000
+
+// 比率（最大放流量 / 許容放流量）が 1 以下となる最大の寸法 (mm、maxMm 未満)。寸法が大きいほど比率も大きいものとする
+// 流量が寸法のべき乗にほぼ比例することを使って次に調べる寸法を選ぶ。結果は二分法と同じになる
+export function largestSize(maxMm: number, startMm: number, ratioOf: (mm: number) => number): number {
+  let lo = 0, hi = maxMm, power = 2, target = startMm
+  let known: { x: number; y: number } | null = null       // 直前に調べた寸法と比率の対数
+  for (let i = 0; hi - lo > 1; i++) {
+    const mm = i < 10 && Number.isFinite(target)
+      ? Math.min(hi - 1, Math.max(lo + 1, Math.floor(target)))
+      : Math.floor((lo + hi) / 2)
+    const ratio = ratioOf(mm)
+    if (ratio <= 1) lo = mm; else hi = mm
+    const x = Math.log(mm), y = Math.log(ratio)
+    if (known && x !== known.x) power = Math.min(4, Math.max(0.3, (y - known.y) / (x - known.x) || 2))
+    known = { x, y }
+    target = mm * Math.exp(-y / power)
   }
-  return { widthM: lo / 1000, heightM: lo / 1000, count, coeff }
+  return lo
 }

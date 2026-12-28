@@ -25,6 +25,17 @@ export function calcPoolVolume(params: PoolVolumeParams): number {
   return crossSectionArea * poolLengthM
 }
 
+// 貯留追跡で何度も呼ぶための、水深 → 容量の関数。calcPoolVolume と同じ値を返す
+export function poolVolumeFn(pool: Omit<PoolVolumeParams, 'waterDepthM'>): (waterDepthM: number) => number {
+  const { shape, bottomWidthM: b, poolLengthM: length, slopeRatio } = pool
+  if (shape === 'irregular') {
+    const rows = rowsOf(pool.stages)
+    return (h) => stageAt(rows, h).volumeM3
+  }
+  const n = shape === 'rectangular' ? 0 : slopeRatio
+  return (h) => ((b + (b + 2 * n * h)) / 2) * h * length
+}
+
 // 水深 h のときの水面積。容量の式と同じく、長さ方向の端は鉛直とする
 export function calcPoolArea({ shape, bottomWidthM, poolLengthM, slopeRatio, waterDepthM, stages }: PoolVolumeParams): number {
   if (shape === 'irregular') return stageAt(rowsOf(stages), waterDepthM).areaM2
