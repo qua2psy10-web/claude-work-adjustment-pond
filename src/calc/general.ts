@@ -10,17 +10,17 @@ import { calcPeakFlow, calcRainfallIntensity, calcRequiredStorage, MAX_DURATION_
 import { calcSpillway, type SpillwayResult } from './spillway'
 import { checkRelease, releaseCondition, withReleaseCheck, type ReleaseCondition } from './releaseCheck'
 import { poolErrors } from './stages'
-import { calcPoolVolume } from './structure'
+import { poolVolumeFn } from './structure'
 import { calcPlan1, type Plan1Result } from './plan1'
 import {
-  hydrograph, passThrough, rearConcentratedRain, routeStorage, type RoutingResult,
+  hydrograph, orificeGuessMm, passThrough, rearConcentratedRain, routeStorage, type RoutingResult,
 } from './routing'
 import {
   calcInfiltration, defaultInfiltrationInput, infiltrationFlows,
   type InfiltrationInput, type InfiltrationResult, type ZoneFlows,
 } from './infiltration'
 import {
-  MIN_ORIFICE_M, resolveUpperOrifices, sizeLowestOrifice, totalDischarge,
+  MIN_ORIFICE_M, dischargeFn, resolveUpperOrifices, sizeLowestOrifice,
   type OrificeShape, type PondOrifice, type UpperOrificeInput,
 } from './orifice'
 import { calcGravel, defaultGravelInput, gravelMissing, type GravelInput, type GravelResult } from './gravel'
@@ -187,16 +187,33 @@ function resolvePeriods(
   return { periods: periods.sort((a, b) => b.returnPeriodYears - a.returnPeriodYears), warnings }
 }
 
-function calcExact(p: {
-  input: GeneralInput; structure: StructureInput
+type PondShape = Pick<StructureInput, 'shape' | 'bottomWidthM' | 'poolLengthM' | 'slopeRatio' | 'stages'>
+
+interface ExactParams {
+  input: Omit<GeneralInput, 'pondType' | 'spillwayWidthM'>
+  structure: PondShape
   periods: (PeriodAllowable & { coeff: RainfallCoefficients })[]   // 先頭は計画確率年
   runoff: number; areaHa: number; tc: number; sedimentM3: number
   direct: Zone                  // 調整池へ直接流入する区域
   onsite: Zone | null           // オンサイト貯留施設を経由する区域
   gravel: Zone | null           // 砕石空隙貯留浸透施設を経由する区域
-}): ExactResult {
+}
+
+// 直前と同じ条件なら計算し直さない。余裕高や設計水深、余水吐の幅など、追跡計算に関係しない入力を変えたときに待たせないため
+let lastExact: { key: string; result: ExactResult } | null = null
+function calcExactCached({ input, structure, ...rest }: Omit<ExactParams, 'input' | 'structure'> & { input: GeneralInput; structure: StructureInput }): ExactResult {
+  // 関係しない項目は型の上でも渡さず、calcExact で使えないようにする
+  const { pondType: _pondType, spillwayWidthM: _spillwayWidthM, ...used } = input
+  const { shape, bottomWidthM, poolLengthM, slopeRatio, stages } = structure
+  const params: ExactParams = { input: used, structure: { shape, bottomWidthM, poolLengthM, slopeRatio, stages }, ...rest }
+  const key = JSON.stringify(params)
+  if (lastExact?.key !== key) lastExact = { key, result: calcExact(params) }
+  return lastExact.result
+}
+
+function calcExact(p: ExactParams): ExactResult {
   const { input, structure, tc, runoff, areaHa, periods } = p
-  const poolVolume = (waterDepthM: number) => calcPoolVolume({ ...structure, waterDepthM })
+  const poolVolume = poolVolumeFn(structure)
 
   // 堆砂量が占める深さ。その上面をオリフィスの敷高とする
   let lo = 0, hi = 1
@@ -252,20 +269,24 @@ function calcExact(p: {
   })
 
   // 調整池の貯留追跡。どの確率年でも最大流入量が許容放流量以下なら調節は不要
+  let guessMm = orificeGuessMm(Math.min(...periods.map((x) => x.allowableM3s)), count)
   const solve = (inflows: number[][]) => {
     const peaks = inflows.map((q) => Math.max(...q))
     const over = periods.map((_, i) => i).filter((i) => peaks[i] > periods[i].allowableM3s)
     if (over.length === 0) {
       return { peaks, orifices: [], autoSized: false, routings: inflows.map((q, i) => passThrough(storms[i].rain, tc, q)) }
     }
-    const route = (i: number, orifices: PondOrifice[], untilPeak = false) =>
-      routeStorage({ rain: storms[i].rain, tc, inflow: inflows[i], volumeAt, orifice: (h) => totalDischarge(orifices, sedimentDepthM + h), untilPeak })
+    const route = (i: number, orifices: PondOrifice[], untilPeak = false) => {
+      const discharge = dischargeFn(orifices)
+      return routeStorage({ rain: storms[i].rain, tc, inflow: inflows[i], volumeAt, orifice: (h) => discharge(sedimentDepthM + h), untilPeak })
+    }
     const autoSize = () => sizeLowestOrifice({
-      cases: over.length, hasUpper: upper.orifices.length > 0,
+      cases: over.length, guessMm, hasUpper: upper.orifices.length > 0,
       ratioOf: (k, m, withUpper) =>
         route(over[k], [lowest(m, m), ...(withUpper ? upper.orifices : [])], true).maxOutflowM3s / periods[over[k]].allowableM3s,
     })
     const size = manual ? null : autoSize()
+    if (size) guessMm = size * 1000              // 施設を見込まない場合の計算は、近い寸法から始める
     const orifices = [size === null ? lowest(widthM, heightM) : lowest(size, size), ...upper.orifices]
     return { peaks, orifices, autoSized: !manual, routings: inflows.map((_, i) => route(i, orifices)) }
   }
@@ -434,7 +455,7 @@ export function calcGeneral(p: {
   const sedimentM3 = Math.ceil(sedimentArea * sediment.rate * years - 1e-6)
 
   const extra = resolvePeriods(input.extraPeriods, p.rainfall, p.returnPeriod)
-  const exact = zones ? calcExact({
+  const exact = zones ? calcExactCached({
     input, structure: p.structure, runoff, areaHa: area, tc: p.concentrationTimeMin, sedimentM3,
     periods: [{ returnPeriodYears: p.returnPeriod, allowableM3s: p.allowableDischargeM3s, coeff }, ...extra.periods],
     direct: zones.direct, onsite: zones.onsite, gravel: zones.gravel,
