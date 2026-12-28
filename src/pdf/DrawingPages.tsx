@@ -58,7 +58,7 @@ export function DrawingPages({ pond, works, pageNo, title }: { title: string; po
         <PageChrome pageNo={pageNo + 1} />
         <Text style={styles.sectionTitle}>6.2 放流施設構造図</Text>
         {works ? (
-          <Figures notes={works.notes} figures={[
+          <Figures notes={[...works.warnings.map((n) => `要確認：${n}`), ...works.notes]} figures={[
             { title: '正面図（池側から見る）', drawing: works.front }, { title: '断面図', drawing: works.side }, { title: '余水吐 越流部正面図', drawing: works.spillway },
           ]} />
         ) : missing}

@@ -25,6 +25,7 @@ export function projectDrawings(p: {
     spillway: design?.spillway ?? null,
     spillwayWidthM: forest?.input.spillwayWidthM ?? general?.input.spillwayWidthM ?? 0,
     shaft: state.outletInput.shaftSpillway,
+    input: state.worksInput,
   })
   return { levels, pond: pondDrawings(structure, levels, bedM, works), works: worksDrawings(structure, levels, bedM, works) }
 }
