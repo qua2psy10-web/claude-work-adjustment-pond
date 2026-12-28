@@ -4,7 +4,13 @@ import type { GeneralInput } from './calc/general'
 import type { OutletInput } from './calc/outlet'
 
 // 池の断面形状
-export type PoolShape = 'rectangular' | 'trapezoidal'
+export type PoolShape = 'rectangular' | 'trapezoidal' | 'irregular'
+
+// 不整形な池の、標高ごとの水面積
+export interface PoolStage {
+  elevation: string        // 標高 (m)。0 や負の値があるため文字列で保持する
+  areaM2: number
+}
 
 // 放流設備の種別
 export type DischargeType = 'orifice' | 'weir' | 'both'
@@ -36,7 +42,8 @@ export interface StructureInput {
   bottomWidthM: number     // 池底幅 (m)
   poolLengthM: number      // 池長 (m)
   waterDepthM: number      // 設計水深 (m)
-  slopeRatio: number       // 法面勾配 n（1:n）
+  slopeRatio: number       // 法面勾配 n（1:n）。不整形では勾配の判定だけに使う
+  stages: PoolStage[]      // 不整形の場合に使う
   lining: SlopeLiningType
   freeboardM: number       // 余裕高 (m)
 }

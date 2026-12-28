@@ -55,7 +55,7 @@ describe('調整池のオリフィスの設定', () => {
     input: { ...defaultGeneralInput(), areas: { impervious: 1, pervious: 1 }, ...input }, standard: GENERAL_STANDARDS.chiba,
     rainfall: prefectureStandards.chiba.rainfall.regions.chiba.coefficients, returnPeriod: 50,
     allowableDischargeM3s: qa, concentrationTimeMin: 10,
-    structure: { shape: 'trapezoidal', bottomWidthM: 20, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5, lining: 'concrete', freeboardM: 0.3 },
+    structure: { shape: 'trapezoidal', bottomWidthM: 20, poolLengthM: 60, waterDepthM: 3, slopeRatio: 1.5, stages: [], lining: 'concrete', freeboardM: 0.3 },
   }).result!
   const rect = (sillM: number, widthM: number, heightM = widthM) => ({ ...newUpperOrifice(), sillM, widthM, heightM })
 

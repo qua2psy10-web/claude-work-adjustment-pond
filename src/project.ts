@@ -6,6 +6,7 @@ import { MAX_FLOOD_POINTS, newFloodPoint } from './calc/forestFlood'
 import { MAX_EXTRA_PERIODS, defaultGeneralInput, type PeriodAllowable } from './calc/general'
 import { MAX_UPPER_ORIFICES, ORIFICE_SHAPE_LABELS, newUpperOrifice } from './calc/orifice'
 import { defaultOutletInput } from './calc/outlet'
+import { MAX_STAGES, newStage } from './calc/stages'
 import { FACILITY_TYPES, newFacility, type Facility } from './calc/infiltration'
 import { DAM_TYPE_LABELS, FOREST_RETURN_PERIODS, PERMEABILITY_LABELS } from './standards/forest'
 import { GENERAL_STANDARDS } from './standards/general'
@@ -38,6 +39,7 @@ export const defaultState = (): AppState => ({
     poolLengthM: 20,
     waterDepthM: 2.0,
     slopeRatio: 1.5,
+    stages: [],
     lining: 'concrete',
     freeboardM: 0.3,
   },
@@ -66,7 +68,7 @@ const CHOICES: Record<string, readonly string[]> = {
   'generalInput.storageMethod': ['exact', 'simplified'],
   'generalInput.orificeShape': Object.keys(ORIFICE_SHAPE_LABELS),
   'generalInput.upperOrifices[].shape': Object.keys(ORIFICE_SHAPE_LABELS),
-  'structureInput.shape': ['rectangular', 'trapezoidal'],
+  'structureInput.shape': ['rectangular', 'trapezoidal', 'irregular'],
   'structureInput.lining': ['concrete', 'stone', 'block', 'grass'],
   'dischargeInput.type': ['orifice', 'weir', 'both'],
   'formsInput.directKind': ['', 'altered', 'unaltered', 'none'],
@@ -80,6 +82,7 @@ const CHOICES: Record<string, readonly string[]> = {
 const LISTS: Record<string, { row: () => object; max: number }> = {
   'generalInput.upperOrifices': { row: newUpperOrifice, max: MAX_UPPER_ORIFICES },
   'forestInput.floodPoints': { row: newFloodPoint, max: MAX_FLOOD_POINTS },
+  'structureInput.stages': { row: newStage, max: MAX_STAGES },
   'formsInput.landUse': { row: newLandUse, max: MAX_LAND_USE },
   'formsInput.sections': { row: newSection, max: MAX_SECTIONS },
   'formsInput.tests': { row: newTest, max: MAX_TESTS },
