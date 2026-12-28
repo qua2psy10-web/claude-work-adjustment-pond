@@ -5,7 +5,7 @@ import {
   ONSITE_TYPE_LABELS, type ChibaForms, type ChibaFormsInput, type QuantityKey, type ZoneRow,
 } from '../calc/chibaForms'
 
-// 千葉県の雨水排水計画の様式-1～3、5～8（手引の巻末様式の欄の構成と文言にそろえる）
+// 千葉県の雨水排水計画の様式-1～8（手引の巻末様式の欄の構成と文言にそろえる）
 
 const B = 0.6
 const s = StyleSheet.create({
@@ -153,7 +153,10 @@ function Form1({ x, name, f }: { x: ChibaFormsInput; name: string; f: ChibaForms
 
 const blank = (v: string, n = 8) => v || '　'.repeat(n)
 
-function Form2({ x, f }: { x: ChibaFormsInput; f: ChibaForms['form2'] }) {
+// その1では「3．」に記入しない（暫定調整池またはその2の場合の欄）
+function Form2({ x: input, f: form, plan1 }: { x: ChibaFormsInput; f: ChibaForms['form2']; plan1: boolean }) {
+  const x: ChibaFormsInput = plan1 ? { ...input, directKind: '', qcBasis: '' } : input
+  const f = plan1 ? { ...form, qc: '', region: '', years: '', formula: '' } : form
   return (
     <FormPage no="2" title="雨水排水計画の方針と前提条件">
       <Text style={s.h}>１．雨水排水計画の必要性の判定</Text>
@@ -162,10 +165,10 @@ function Form2({ x, f }: { x: ChibaFormsInput; f: ChibaForms['form2'] }) {
 
       <Text style={s.h}>２．雨水排水計画の方針（該当項目の（　）に○をつける）</Text>
       <Choice on={false}>qc≧q であるため河川に直接放流する。</Choice>
-      <Choice on={x.policy === 'temporary'}>概ね 10 年以内で放流先河川の改修が完了する予定であるため、暫定調整池を計画する。</Choice>
+      <Choice on={!plan1 && x.policy === 'temporary'}>概ね 10 年以内で放流先河川の改修が完了する予定であるため、暫定調整池を計画する。</Choice>
       <Choice on={false}>開発者自ら河川改修を実施する（別途協議）。</Choice>
-      <Choice on={false}>雨水排水計画その１により調整池を計画する。</Choice>
-      <Choice on={x.policy === 'plan2'}>雨水排水計画その２により雨水流出抑制施設を計画する。</Choice>
+      <Choice on={plan1}>雨水排水計画その１により調整池を計画する。</Choice>
+      <Choice on={!plan1 && x.policy === 'plan2'}>雨水排水計画その２により雨水流出抑制施設を計画する。</Choice>
 
       <Text style={s.h}>３．雨水流出抑制施設の計画方針と前提条件</Text>
       <Text style={s.sub}>（暫定調整池、又は、雨水排水計画その２により計画する場合に記入する）</Text>
@@ -178,7 +181,7 @@ function Form2({ x, f }: { x: ChibaFormsInput; f: ChibaForms['form2'] }) {
       <Choice on={x.directKind === 'unaltered'}>地形や土地利用の改変が行われない直接流出域がある。</Choice>
       <Choice on={x.directKind === 'none'}>直接流出域なし。</Choice>
       <Text style={s.sub}>(3)導入する雨水流出抑制施設（該当項目の（　）に○をつける）</Text>
-      <Choice on>調整池（暫定調整池を含む）</Choice>
+      <Choice on={!plan1}>調整池（暫定調整池を含む）</Choice>
       <Choice on={f.hasInfiltration}>浸透施設（貯留浸透施設を含む）</Choice>
       <Choice on={f.hasOnsite}>オンサイト貯留施設</Choice>
       <Text style={s.sub}>(4)放流先河川への許容放流比流量の考え方（該当項目の（　）に○をつけ、許容放流比流量の値を記入する）</Text>
@@ -236,6 +239,26 @@ function Form3({ f }: { f: NonNullable<ChibaForms['form3']> }) {
 const ORIFICE_NOTE = 'オリフィス断面積 a=Qc/(C√(2g(h-D/2)))'
 const ORIFICE_NOTE2 = 'C：流量係数 0.6～0.8、h：敷高から HWL までの水深、D：オリフィスの高さ(m)'
 
+// 様式-4 と 5(1) に共通する行
+const spillwayItems = (f: ChibaForms['form5'], sillLabel: string): ItemDef[] => [
+  { label: '降雨強度 r', unit: 'mm/h', value: f.spillR, note: `年超過確率 1/200 降雨強度式（分割地区名）\n${f.spillFormula}` },
+  { label: '設計洪水流量 Q', unit: 'm³/s', value: f.spillQ, note: 'Q=1.2・(f・r・A/360)　（Qc は差し引かない）' },
+  { label: 'タイプ', unit: '－', value: f.spillType, note: '越流堤型、立坑型' },
+  { label: '形状寸法　越流堤型', unit: 'm', value: f.weirSize, note: '越流堤型 L=Q/(1.8・H^(3/2))　L：越流堤の延長(m)' },
+  { label: '形状寸法　立坑型', unit: 'm', value: f.shaftSize, note: '立坑型 R=Q/(1.8・2π・H^(3/2))　R：立坑の半径(m)' },
+  { label: sillLabel, unit: 'TP.m', value: f.spillSill, note: 'H：越流水深（=HHWL-HWL）(m)' },
+]
+const totalGroups = (f: ChibaForms['form5']): GroupDef[] => [
+  { group: '調整池\n総容量', items: [
+    { label: '工事中', unit: 'm³', value: f.totalWork, note: '=洪水調節容量＋工事中設計堆積土砂量' },
+    { label: '完成後', unit: 'm³', value: f.totalDone, note: '=洪水調節容量＋完成後設計堆積土砂量' },
+  ] },
+  { items: [
+    { label: '堤体天端高', unit: 'TP.m', value: f.crest }, { label: '堤体高', unit: 'm', value: f.damHeight, note: '基礎地盤からの高さ' },
+    { label: '余裕高', unit: 'm', value: f.freeboard },
+  ] },
+]
+
 function Form5({ x, f }: { x: ChibaFormsInput; f: ChibaForms['form5'] }) {
   const groups: GroupDef[] = [
     { group: '集水面積', items: [
@@ -268,12 +291,7 @@ function Form5({ x, f }: { x: ChibaFormsInput; f: ChibaForms['form5'] }) {
       { label: 'オリフィス敷高', unit: 'TP.m', value: f.orificeSill, note: ORIFICE_NOTE2 },
     ] },
     { group: '洪水吐き\n注2)', items: [
-      { label: '降雨強度 r', unit: 'mm/h', value: f.spillR, note: `年超過確率 1/200 降雨強度式（分割地区名）\n${f.spillFormula}` },
-      { label: '設計洪水流量 Q', unit: 'm³/s', value: f.spillQ, note: 'Q=1.2・(f・r・A/360)　（Qc は差し引かない）' },
-      { label: 'タイプ', unit: '－', value: f.spillType, note: '越流堤型、立坑型' },
-      { label: '形状寸法　越流堤型', unit: 'm', value: f.weirSize, note: '越流堤型 L=Q/(1.8・H^(3/2))　L：越流堤の延長(m)' },
-      { label: '形状寸法　立坑型', unit: 'm', value: f.shaftSize, note: '立坑型 R=Q/(1.8・2π・H^(3/2))　R：立坑の半径(m)' },
-      { label: '洪水吐き敷高', unit: 'TP.m', value: f.spillSill, note: 'H：越流水深（=HHWL-HWL）(m)' },
+      ...spillwayItems(f, '洪水吐き敷高'),
     ] },
     { items: [
       { label: '設計洪水位 HHWL', unit: 'TP.m', value: f.hhwl }, { label: '計画高水位 HWL', unit: 'TP.m', value: f.hwl },
@@ -282,14 +300,7 @@ function Form5({ x, f }: { x: ChibaFormsInput; f: ChibaForms['form5'] }) {
       { label: '単位面積当たり調節容量', unit: 'm³/ha', value: f.volumePerHa, note: '=V/A' },
     ] },
     { group: '設計堆積\n土砂量', items: [{ label: '工事中', unit: 'm³', value: f.sedimentWork }, { label: '完成後', unit: 'm³', value: f.sedimentDone }] },
-    { group: '調整池\n総容量', items: [
-      { label: '工事中', unit: 'm³', value: f.totalWork, note: '=洪水調節容量＋工事中設計堆積土砂量' },
-      { label: '完成後', unit: 'm³', value: f.totalDone, note: '=洪水調節容量＋完成後設計堆積土砂量' },
-    ] },
-    { items: [
-      { label: '堤体天端高', unit: 'TP.m', value: f.crest }, { label: '堤体高', unit: 'm', value: f.damHeight, note: '基礎地盤からの高さ' },
-      { label: '余裕高', unit: 'm', value: f.freeboard },
-    ] },
+    ...totalGroups(f),
   ]
   return (
     <FormPage no="5(1)" title="第５条 雨水排水計画その２による調整池計画諸元">
@@ -301,6 +312,49 @@ function Form5({ x, f }: { x: ChibaFormsInput; f: ChibaForms['form5'] }) {
         '直接流出域がある場合は、直接流出域からのピーク流出量、調整池からの許容放流比流量の算定値等を記載した資料を添付する。',
         '堀込み式調整池で溢水しても破堤の恐れのない場合は洪水吐きは不要となる。',
         '浸透施設及びオンサイト貯留施設を併用する場合は、様式－６及び様式－７も作成する。',
+      ]} />
+    </FormPage>
+  )
+}
+
+function Form4({ x, f, rate }: { x: ChibaFormsInput; f: ChibaForms['form5']; rate: string }) {
+  const groups: GroupDef[] = [
+    { group: '集水面積', items: [
+      { label: '開発地区内集水面積 A1', unit: 'ha', value: f.a1 }, { label: '地区外流入面積 A2', unit: 'ha', value: f.a2 }, { label: '計　A', unit: 'ha', value: f.a },
+    ] },
+    { items: [
+      { label: '直接流出域面積', unit: 'ha', value: f.direct, note: '注1)' },
+      { label: '直接流出域面積率', unit: '％', value: f.directRate, note: '=直接流出域面積/開発面積' },
+      { label: '必要洪水調節容量', unit: 'm³', value: f.required, note: `=単位必要洪水調節容量（${rate} m³/ha）×A` },
+    ] },
+    { group: '設計堆積\n土砂量', items: [{ label: '工事中', unit: 'm³', value: f.sedimentWork }, { label: '完成後', unit: 'm³', value: f.sedimentDone }] },
+    { group: '放流施設', items: [
+      { label: '許容放流量 Qc', unit: 'm³/s', value: f.allowable, note: '=0.025（m³/s/ha）×A' },
+      { label: 'オリフィス形状寸法', unit: 'm', value: f.orifice, note: ORIFICE_NOTE },
+      { label: 'オリフィス敷高', unit: 'TP.m', value: f.orificeSill, note: ORIFICE_NOTE2 },
+    ] },
+    { group: '洪水吐き\n注2)', items: [
+      { label: '流出係数　f', unit: '－', value: f.f, note: '不浸透域 f=1.0、浸透域 f=0.6 として算定する' },
+      { label: '到達時間　tc', unit: '分', value: f.tc },
+      ...spillwayItems(f, '洪水吐き越流部敷高'),
+    ] },
+    { items: [
+      { label: '設計洪水位 HHWL', unit: 'TP.m', value: f.hhwl }, { label: '計画高水位 HWL', unit: 'TP.m', value: f.hwl },
+      { label: '調整池水面積', unit: 'm²', value: f.surface, note: 'HWL における面積' },
+      { label: '洪水調節容量', unit: 'm³', value: f.volume, note: '水位容量曲線による HWL における容量' },
+    ] },
+    ...totalGroups(f),
+  ]
+  return (
+    <FormPage no="4" title="第４条 雨水排水計画その１による調整池計画諸元">
+      <Table>
+        <Row><Cell w={70} size={7.5}>調整池名称</Cell><Cell size={7.5}>{x.pondName}</Cell><Cell w={60} size={7.5}>放流河川名</Cell><Cell size={7.5}>{x.river}</Cell></Row>
+        <ItemTable groups={groups} />
+      </Table>
+      <Notes items={[
+        '直接流出域が開発により地形、土地利用の改変を伴う場合は、様式－５の雨水排水計画その2 で調整池計画を策定する。',
+        '掘込み式調整池で溢水しても破堤の恐れのない場合は洪水吐きは不要となる。',
+        '調整池構造諸元の概要を様式－５(2)を用いて作成する。',
       ]} />
     </FormPage>
   )
@@ -554,9 +608,9 @@ export function ChibaFormsPDF({ projectName, input, forms }: { projectName: stri
   return (
     <Document title={`雨水排水計画 様式　${projectName}`}>
       <Form1 x={input} name={projectName} f={forms.form1} />
-      <Form2 x={input} f={forms.form2} />
+      <Form2 x={input} f={forms.form2} plan1={forms.plan1 !== null} />
       {forms.form3 && <Form3 f={forms.form3} />}
-      <Form5 x={input} f={forms.form5} />
+      {forms.plan1 ? <Form4 x={input} f={forms.form5} rate={forms.plan1.rate} /> : <Form5 x={input} f={forms.form5} />}
       <Drawing d={forms.drawing} />
       {forms.form6 && <Form6Pages f={forms.form6} />}
       {forms.form7 && <Form7 x={input} f={forms.form7} />}

@@ -53,7 +53,7 @@ export function GeneralBasinPage({ general, standard, allowableDischargeM3s, pag
       <Text style={styles.clause}>2) 許容放流量</Text>
       <View style={styles.calcBlock}>
         <Text style={styles.calcLine}>
-          Qa = {f3(allowableDischargeM3s)} (m³/s)　　比流量 q = Qa / A = {f3(allowableDischargeM3s / r.basinAreaHa)} (m³/s/ha)
+          Qa = {r.plan1 ? `${r.plan1.dischargeRate} × ${f3(r.basinAreaHa)} = ` : ''}{f3(allowableDischargeM3s)} (m³/s)　　比流量 q = Qa / A = {f3(allowableDischargeM3s / r.basinAreaHa)} (m³/s/ha)
         </Text>
       </View>
 

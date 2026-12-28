@@ -69,6 +69,12 @@ export function exactDischargeResult({ periods }: { periods: { routing: { maxOut
   }
 }
 
+// 雨水排水計画その１では、計画高水位での放流量で判定する
+export function plan1DischargeResult({ maxOutflowM3s, allowableM3s }: { maxOutflowM3s: number; allowableM3s: number }): DischargeCalcResult {
+  const q = Math.round(maxOutflowM3s * 1000) / 1000
+  return { orificeDischargeM3s: q, weirDischargeM3s: 0, totalDischargeM3s: q, isDischargeOk: maxOutflowM3s <= allowableM3s + 1e-9 }
+}
+
 export function calcDischargeResult(params: DischargeCalcInput): DischargeCalcResult {
   const { type, orificeDiameterM, orificeCount, weirLengthM, waterDepthM, allowableDischargeM3s } = params
 
