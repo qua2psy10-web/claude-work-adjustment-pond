@@ -8,6 +8,7 @@ import { ItemHeader, ItemRow, PageChrome, styles } from './PondReportPDF'
 import { TimePanels, XYChart, type TimePanel } from './charts'
 import { niceScale } from './chartLayout'
 import { GRAVEL_CLOGGING_DIVISOR, GRAVEL_POROSITY, GRAVEL_SAFETY } from '../calc/gravel'
+import { MiddleYears } from './Article10Section'
 import { CLOGGING_FACTOR, FACILITY_TYPES } from '../calc/infiltration'
 
 const f1 = (n: number) => n.toFixed(1)
@@ -51,7 +52,7 @@ export function ExactStorageBody({ general, exact, allowableDischargeM3s, rainRe
     <>
       <Text style={styles.clause}>3) 計画降雨（後方集中型）</Text>
       <Lines>
-        <L>降雨継続時間を 24 時間とし、洪水到達時間 tc = {f1(tc)} (min) ごとの降雨強度を小さい順に並べ、最後に最大値を置く。</L>
+        <L>降雨継続時間を {exact.durationHours} 時間とし、洪水到達時間 tc = {f1(tc)} (min) ごとの降雨強度を小さい順に並べ、最後に最大値を置く。</L>
         <L>rk = k × r(k ・ tc) - ( k - 1 ) × r(( k - 1 ) ・ tc)　（k = 1 ～ {rain.length}）</L>
         <L>最大降雨強度 = {f2(rain[rain.length - 1])} (mm/hr)　　総雨量 = {f1(total)} (mm)　　計算過程は{rainRef}に示す。</L>
       </Lines>
@@ -372,12 +373,13 @@ export function GravelPage({ general, exact, pageNo, appendixRef }: {
   )
 }
 
-const TIME_MAX = 2880
+// 降雨継続時間に、雨がやんだ後の1日を加えた範囲を描く
+const timeAxis = ({ durationHours }: ExactResult) => ({ xMax: durationHours * 60 + 1440, xStep: durationHours > 24 ? 720 : 360 })
 
 // 雨量・流量・水位・貯留量の時間変化（水位は池底から）
 function timePanels(general: GeneralDesign, exact: ExactResult, waterDepthM: number) {
   const { rain, routing, concentrationTimeMin: tc, sedimentDepthM: bed } = exact
-  const pts = routing.rows.filter((r) => r.t <= TIME_MAX)
+  const pts = routing.rows.filter((r) => r.t <= timeAxis(exact).xMax)
   const peakAt = pts.reduce((a, b) => (b.inflowM3s > a.inflowM3s ? b : a)).t
   const maxRain = rain[rain.length - 1]
   const vf = general.result.floodStorageM3
@@ -421,7 +423,7 @@ export function ExactCharts({ general, exact, allowableDischargeM3s, waterDepthM
 }) {
   return (
     <>
-      <TimePanels panels={Object.values(timePanels(general, exact, waterDepthM))} panelHeight={154} xMax={TIME_MAX} xStep={360} xLabel="時刻 t (min)" />
+      <TimePanels panels={Object.values(timePanels(general, exact, waterDepthM))} panelHeight={154} {...timeAxis(exact)} xLabel="時刻 t (min)" />
       <Text style={[styles.calcLine, { marginLeft: 14, marginTop: 4 }]}>
         最大放流量 {f3(exact.routing.maxOutflowM3s)} (m³/s)　　許容放流量 Qa = {f3(allowableDischargeM3s)} (m³/s)
       </Text>
@@ -434,7 +436,8 @@ export function ExactMiniCharts({ general, exact, waterDepthM, width }: {
   general: GeneralDesign; exact: ExactResult; waterDepthM: number; width: number
 }) {
   const { rainPanel, flowPanel, levelPanel } = timePanels(general, exact, waterDepthM)
-  return <TimePanels panels={[rainPanel, flowPanel, ...(levelPanel ? [levelPanel] : [])]} width={width} panelHeight={92} xMax={TIME_MAX} xStep={720} xLabel="時刻 t (min)" />
+  const { xMax, xStep } = timeAxis(exact)
+  return <TimePanels panels={[rainPanel, flowPanel, ...(levelPanel ? [levelPanel] : [])]} width={width} panelHeight={92} xMax={xMax} xStep={xStep * 2} xLabel="時刻 t (min)" />
 }
 
 const periodName = (x: PeriodResult) => `1/${x.returnPeriodYears} 年`
@@ -448,7 +451,7 @@ export function PeriodsPage({ exact, areaHa, title, pageNo, appendix }: {
   const facilities = [exact.infiltration && '浸透施設', exact.onsite && 'オンサイト貯留施設', exact.gravel && '砕石空隙貯留浸透施設'].filter(Boolean).join('・')
   const failed = periods.filter((x) => !x.ok)
   const panels = extra.map((x): TimePanel => {
-    const pts = x.routing.rows.filter((r) => r.t <= TIME_MAX)
+    const pts = x.routing.rows.filter((r) => r.t <= timeAxis(exact).xMax)
     return {
       yLabel: `${periodName(x)}　流量 Q (m³/s)　　許容放流量 ${f3(x.allowableM3s)} m³/s`, yFmt: f2,
       series: [
@@ -491,8 +494,9 @@ export function PeriodsPage({ exact, areaHa, title, pageNo, appendix }: {
         <L>最大貯留量は堆砂量を除く値である。必要貯留量は、最も大きい計画確率年（{periodName(periods[0])}）の値で決まる。</L>
       </Lines>
 
-      <Text style={styles.clause}>3) 流入量及び放流量（計画確率年は前ページに示す）</Text>
-      <TimePanels panels={panels} panelHeight={panels.length > 2 ? 88 : 112} xMax={TIME_MAX} xStep={360} xLabel="時刻 t (min)" />
+      <MiddleYears exact={exact} />
+      <Text style={styles.clause}>{exact.middle.length > 0 ? 4 : 3}) 流入量及び放流量（計画確率年は前ページに示す）</Text>
+      <TimePanels panels={panels} panelHeight={panels.length > 2 ? 88 : 112} {...timeAxis(exact)} xLabel="時刻 t (min)" />
     </Page>
   )
 }
@@ -530,7 +534,7 @@ function StagesBody({ orifices, levelM }: { orifices: PondOrifice[]; levelM: num
           </>
         )}
         <L>上の2つの範囲の間は、両端の値を直線で結ぶ。</L>
-        {has('circle') && <L>円形の H ≤ 1.2D の式は、手引に規定がないため、矩形の式を円の幅に合わせて積分したものである。</L>}
+        {has('circle') && <L>円形の H ≤ 1.2D の式は、県の資料に規定がないため、矩形の式を円の幅に合わせて積分したものである。</L>}
         <L>最高水位（池底から {f3(levelM)} m）のときの放流量を下表に示す。</L>
       </Lines>
       <View style={styles.table}>

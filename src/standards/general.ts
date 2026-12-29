@@ -3,13 +3,14 @@
 // 出典
 // - 茨城県: 「茨城県の大規模宅地開発に伴う調整池技術基準及び解説」（平成10年10月1日改正。以下「技術基準」）
 //     第7条 流出係数、第11条 簡便式、第12条 堆積土砂量、第17条 堤体ののり面勾配、第19条 堤頂幅・小段、第20条 余盛、
-//     第21条・第22条 洪水吐き、第23条 放流施設。開発面積 5ha 以上・暫定施設・高さ 15m 未満のフィルダムを主な対象とする
+//     第10条 2段階の調節（src/calc/article10.ts）、第21条・第22条 洪水吐き、第23条 放流施設。開発面積 5ha 以上・暫定施設・高さ 15m 未満のフィルダムを主な対象とする
 //   「調整池等設計の手引き」（同日改正。以下「設計の手引き」）I-4 算定方法の使い分け、III-2 放流量、計画諸元一覧表
 //   開発面積 5ha 未満の堆積土砂量と余水吐、余水吐の流量係数 1.6 は、県内市の「開発行為の技術基準」による（つくば市、取手市、神栖市）
 //   掘込式の切土勾配の目安は「宅地造成及び特定盛土等規制法に関する技術的基準」表4.1（調整池専用の規定ではない）
 // - 千葉県: 「宅地開発等に伴う雨水排水・貯留浸透計画策定の手引」（平成18年9月）第5条～第8条、
 //   「同 手引の解説」5-2 流出ハイドログラフ、5-5 貯留追跡計算、6-4 調整池の構造
 
+import { rainfallHours } from '../calc/article10'
 import type { DamType } from './forest'
 
 export interface SurfaceClass { key: string; label: string; runoff: number; note: string }
@@ -45,7 +46,7 @@ export interface OutletStandard {
 export type FreeboardRule = 'confirmed' | 'reference' | 'none'
 
 // 県の資料から、入力に応じて知らせる事項
-export interface AdviceInput { developedHa: number; areaHa: number; allowableM3s: number; pondType: DamType }
+export interface AdviceInput { developedHa: number; areaHa: number; allowableM3s: number; pondType: DamType; article10: boolean }
 
 // 雨水排水計画その１の、地域別の必要洪水調節容量
 export interface StorageArea { id: string; rate: number; places: string }   // rate: m³/ha
@@ -69,6 +70,7 @@ export interface GeneralStandard {
   freeboardRule: Record<DamType, FreeboardRule>
   freeboardNote: Record<DamType, string>
   exactMethod: boolean                // 厳密計算法（貯留追跡計算）を標準とする
+  article10: { preRunoff: number } | null   // 茨城県の技術基準 第10条の2段階の調節を選べる。開発前の流出係数
   plan1: Plan1Standard | null         // 地域別の容量による簡便な方法（千葉県の手引 第4条）
   outlet: OutletStandard
   fillMaterials: FillMaterial[] | null
@@ -84,17 +86,18 @@ export const SPILLWAY_FACTOR = 1.2
 
 const LARGE_HA = 5     // 技術基準が対象とする開発面積の目安
 
-function ibarakiAdvice({ developedHa, areaHa, allowableM3s, pondType }: AdviceInput): string[] {
+function ibarakiAdvice({ developedHa, areaHa, allowableM3s, pondType, article10 }: AdviceInput): string[] {
   const large = developedHa >= LARGE_HA
   const q = (allowableM3s / areaHa) * 100      // 比流量 m³/s/km²
-  const hours = q >= 1.5 ? '48時間' : q >= 1 ? '72時間' : '72時間を超える時間'
+  const hours = rainfallHours(q)
+  const needed = hours > 72 ? '72時間を超える時間' : `${hours}時間`
   return [
-    ...(large ? [
+    ...(large && article10 ? [] : large ? [
       '設計の手引きは、宅地造成や工業団地等の容量を技術基準第10条（1/3年と1/30年の2段階の調節）で求めることを原則とする。本計算は第11条の簡便式のため、適用の可否を県の河川課と協議すること。',
-      '許容放流量は下流の流過能力の値とする（第11条）。開発前のピーク流量とする場合は、1/3年確率の洪水を下流の流過能力まで調節する条件も必要となる（本計算の対象外）。',
+      '許容放流量は下流の流過能力の値とする（第11条）。開発前のピーク流量まで放流する場合は、第10条の方法による。',
     ] : ['技術基準の対象は開発面積 5ha 以上が目安。5ha 未満の堆砂量と余水吐は、県内市の開発行為の技術基準による。']),
     ...(allowableM3s > 0 && q < 2 - 1e-9 ? [
-      `放流の比流量は ${q.toFixed(2)} m³/s/km²。設計の手引きは 2.0 以上を望ましいとし、これより小さい場合に必要な降雨継続時間を${hours}とする（簡便式は24時間まで）。`,
+      `放流の比流量は ${q.toFixed(2)} m³/s/km²。設計の手引きは 2.0 以上を望ましいとし、これより小さい場合に必要な降雨継続時間を${needed}とする${article10 ? (hours > 72 ? `（数値の定めがないため ${hours}時間で計算した。県と協議すること）` : '') : '（簡便式は24時間まで）'}。`,
     ] : []),
     ...(large && pondType !== 'excavated' ? ['観測された最大の流量が 1/200 年確率の流量より大きい場合は、その 1.2 倍を余水吐の設計流量とする（第21条。本計算では比較していない）。'] : []),
     ...(pondType === 'fill' ? ['堤体は、堤頂幅 4m 以上、高さ 5～7m ごとに幅 3m 以上の小段とし、余裕高とは別に余盛（堤高 5m 以下 40cm、5～10m 50cm、10m 以上 60cm）を見込む（第19条・第20条）。設計の手引きの計画諸元一覧表には波浪を見込んだ余裕高の欄もあり、その値は県に確認すること。'] : []),
@@ -129,6 +132,7 @@ export const GENERAL_STANDARDS: Record<string, GeneralStandard> = {
       fill: '余水吐の設計流量が流れるときの水位が堤体の高さを超えないこと（第21条）',
     },
     exactMethod: false,
+    article10: { preRunoff: 0.6 },    // 第7条 開発前の標準値
     plan1: null,
     outlet: {
       source: '技術基準 第23条',
@@ -182,6 +186,7 @@ export const GENERAL_STANDARDS: Record<string, GeneralStandard> = {
     freeboardRule: { excavated: 'confirmed', concrete: 'confirmed', fill: 'confirmed' },
     freeboardNote: { excavated: '', concrete: '', fill: '' },
     exactMethod: true,
+    article10: null,
     // 手引 図4-1 宅地開発に伴う調節池地域別洪水調節容量図。市町村名は図にある合併前の名称
     plan1: {
       dischargeRate: 0.025,

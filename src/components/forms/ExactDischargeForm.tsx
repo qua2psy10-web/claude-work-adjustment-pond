@@ -12,6 +12,7 @@ interface Props {
   result: DischargeCalcResult | null
   waterDepthM: number
   allowableDischargeM3s: number
+  isArticle10?: boolean
   onChange: (v: GeneralInput) => void
 }
 
@@ -38,7 +39,7 @@ export function ShapeSelect({ label, value, onChange }: { label: string; value: 
 }
 
 // 厳密計算法の放流設備。放流量は貯留追跡計算の結果で判定する
-export function ExactDischargeForm({ value, exact, result, waterDepthM, allowableDischargeM3s, onChange }: Props) {
+export function ExactDischargeForm({ value, exact, result, waterDepthM, allowableDischargeM3s, isArticle10, onChange }: Props) {
   const { orifices, routing, periods } = exact
   const upper = value.upperOrifices
   const set = (patch: Partial<GeneralInput>) => onChange({ ...value, ...patch })
@@ -67,7 +68,7 @@ export function ExactDischargeForm({ value, exact, result, waterDepthM, allowabl
 
   return (
     <div className="space-y-6">
-      <h2 className="text-base font-semibold text-gray-700">放流設備設計（厳密計算法）</h2>
+      <h2 className="text-base font-semibold text-gray-700">放流設備設計（{isArticle10 ? '第10条' : '厳密計算法'}）</h2>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <div className="space-y-4">
           <ShapeSelect label="オリフィスの形状" value={value.orificeShape} onChange={(orificeShape) => set({ orificeShape })} />
@@ -115,13 +116,20 @@ export function ExactDischargeForm({ value, exact, result, waterDepthM, allowabl
 
           <div className="text-xs text-gray-500 bg-gray-50 rounded p-3 space-y-1">
             <p>寸法が空欄の場合は、最大放流量が許容放流量以下となる最大の正方形（円形では内径）を 1mm 単位で自動設定します。</p>
-            <p>流量係数は通常 0.60～0.80、ベルマウス付きは 0.85～0.95（手引の解説 5-5）。空欄の場合は {ORIFICE_COEFF_DEFAULT} とします。</p>
+            <p>流量係数は通常 0.60～0.80、ベルマウス付きは 0.85～0.95（{isArticle10 ? '千葉県の手引の解説 5-5 を参考' : '手引の解説 5-5'}）。空欄の場合は {ORIFICE_COEFF_DEFAULT} とします。</p>
             <p>オリフィスの敷高は、池底にたまる堆砂量の上面とします。</p>
-            {upper.length > 0 && <p>2段目以上は寸法と敷高を入力してください。自動設定するのは1段目だけで、全段の合計が許容放流量以下となる寸法にします。</p>}
-            {periods.length > 1 && (
+            {isArticle10 && (
+              <>
+                <p>1段目は、下流の流過能力まで調節する確率年（通常 1/3 年）の洪水を、これだけで調節できる寸法にします。</p>
+                <p>2段目の敷高と寸法は、空欄のとき自動設定します。敷高は1段目だけで調節したときの最高水位、寸法は計画確率年と間の確率年で開発前のピーク流量以下となる最大の値です。</p>
+                {upper.length === 0 && periods.length > 1 && <p className="text-amber-700">1段だけで計算しています。2段目を追加すると、必要貯留量が減る場合があります。</p>}
+              </>
+            )}
+            {!isArticle10 && upper.length > 0 && <p>2段目以上は寸法と敷高を入力してください。自動設定するのは1段目だけで、全段の合計が許容放流量以下となる寸法にします。</p>}
+            {!isArticle10 && periods.length > 1 && (
               <p>自動設定では、判定するすべての確率年で許容放流量以下となる寸法にします。短い確率年の許容放流量で1段目が小さくなり、必要貯留量が増えるときは、その確率年の最高水位より高い位置に2段目を設けると、大きい降雨のときだけ放流量が増え、必要貯留量が減る場合があります。</p>
             )}
-            {usesCircle && <p>手引には円形の式がないため、水位が低い範囲は、矩形の式（5-8）を円の幅に合わせて積分した式で計算します。採用の可否を管理者と確認してください。</p>}
+            {usesCircle && <p>{isArticle10 ? '県の資料' : '手引'}には円形の式がないため、水位が低い範囲は、矩形の式{isArticle10 ? '' : '（5-8）'}を円の幅に合わせて積分した式で計算します。採用の可否を管理者と確認してください。</p>}
           </div>
         </div>
         <div className={`rounded p-4 self-start ${ok ? 'bg-green-50' : 'bg-red-50'}`}>
@@ -160,6 +168,19 @@ export function ExactDischargeForm({ value, exact, result, waterDepthM, allowabl
                 ))}
               </tbody>
             </table>
+          )}
+          {exact.middle.length > 0 && (
+            <div className="text-xs mt-4 border-t border-gray-300 pt-3">
+              <p className="text-sm font-semibold text-gray-700">間の確率年の確認</p>
+              <p className="text-gray-600 mb-1">最大放流量 ／ 開発前のピーク流量 (m³/s)</p>
+              {[...exact.middle].reverse().map((x) => (
+                <div key={x.returnPeriodYears} className="flex justify-between gap-3 font-mono">
+                  <span>1/{x.returnPeriodYears}</span>
+                  <span>{x.routing.maxOutflowM3s.toFixed(3)} ／ {x.allowableM3s.toFixed(3)}</span>
+                  <span className={x.ok ? 'text-green-700' : 'text-red-600 font-semibold'}>{x.ok ? 'OK' : '超過'}</span>
+                </div>
+              ))}
+            </div>
           )}
           {!depthOk && (
             <p className="text-xs text-red-600 mt-3">最高水位が設計水深を超えています。③構造設計で池の寸法を見直してください。</p>

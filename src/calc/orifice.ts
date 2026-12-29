@@ -100,6 +100,17 @@ export function dischargeFn(orifices: PondOrifice[]): (levelM: number) => number
   }
 }
 
+// 茨城県の第10条で、上段（2段目）の空欄を自動で決めるときの寸法 (m)。すべての確率年で許容放流量以下となる最大のもの
+// 標準の最小寸法に満たないときは 0（上段を設けない）
+export function sizeUpperOrifice(cases: number, ratioOf: (k: number, sizeM: number) => number): number {
+  const size = largestSize(MAX_ORIFICE_M * 1000, 500, (mm) => {
+    let worst = 0
+    for (let k = 0; k < cases && worst <= 1; k++) worst = Math.max(worst, ratioOf(k, mm / 1000))
+    return worst
+  }) / 1000
+  return size < MIN_ORIFICE_M - 1e-9 ? 0 : size
+}
+
 // 池底からの水位 levelM のときの放流量
 export function stageDischarge(o: PondOrifice, levelM: number): number {
   const h = levelM - o.sillM

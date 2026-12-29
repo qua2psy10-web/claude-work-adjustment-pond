@@ -103,6 +103,7 @@ export default function App() {
 
   const standard = prefectureStandards[state.basic.prefecture]
   const rainfall = standard.rainfall.regions[state.basic.rainfallRegion]?.coefficients
+  const detailedRainfall = standard.rainfall.regions[state.basic.rainfallRegion]?.detailed
 
   const isForest = state.basic.basis === 'forest'
   const { forest, forestErrors } = useMemo<{ forest: ForestDesign | null; forestErrors: string[] }>(() => {
@@ -117,7 +118,7 @@ export default function App() {
     const input = state.generalInput
     const standard = GENERAL_STANDARDS[prefecture]
     const { result, errors } = calcGeneral({
-      input, standard, rainfall,
+      input, standard, rainfall, detailedRainfall,
       returnPeriod: returnPeriodYears,
       allowableDischargeM3s,
       concentrationTimeMin: state.hydrologyInput.concentrationTimeMin,
@@ -131,16 +132,16 @@ export default function App() {
       },
       generalErrors: errors,
     }
-  }, [basis, prefecture, returnPeriodYears, allowableDischargeM3s, state.generalInput, state.hydrologyInput, state.structureInput, rainfall])
+  }, [basis, prefecture, returnPeriodYears, allowableDischargeM3s, state.generalInput, state.hydrologyInput, state.structureInput, rainfall, detailedRainfall])
 
-  // 流域面積は地表区分別面積の合計とする。雨水排水計画その１では許容放流量も面積から決まる。林地開発基準では流域面積・許容放流量・到達時間を基準から算定した値に置き換える
+  // 流域面積は地表区分別面積の合計とする。雨水排水計画その１と茨城県の第10条では、計画確率年の許容放流量も計算で決まる。林地開発基準では流域面積・許容放流量・到達時間を基準から算定した値に置き換える
   const design = useMemo<AppState>(() => {
     if (state.basic.basis !== 'forest') {
       return {
         ...state,
         basic: {
           ...state.basic, basinAreaHa: general?.result.basinAreaHa ?? 0,
-          allowableDischargeM3s: general?.result.plan1?.allowableM3s ?? state.basic.allowableDischargeM3s,
+          allowableDischargeM3s: general?.result.plan1?.allowableM3s ?? general?.result.article10?.planAllowableM3s ?? state.basic.allowableDischargeM3s,
         },
       }
     }
@@ -235,6 +236,7 @@ export default function App() {
     })
   }, [general, generalStandard, dischargeResult, state.outletInput, state.structureInput.waterDepthM, design.basic.allowableDischargeM3s])
 
+  const isArticle10 = !isForest && state.generalInput.article10 && GENERAL_STANDARDS[state.basic.prefecture].article10 !== null
   const isPlan1 = !isForest && state.generalInput.storageMethod === 'plan1' && GENERAL_STANDARDS[state.basic.prefecture].plan1 !== null
   const hasForms = !isForest && state.basic.prefecture === 'chiba'
   const forms = useMemo(
@@ -280,7 +282,8 @@ export default function App() {
             {activeTab === 1 && (
               <div className="space-y-6">
                 <BasicConditionsForm value={state.basic} standard={standard} onChange={changeBasic}
-                  plan1AllowableM3s={isPlan1 ? general?.result.plan1?.allowableM3s ?? 0 : undefined} />
+                  plan1AllowableM3s={isPlan1 ? general?.result.plan1?.allowableM3s ?? 0 : undefined}
+                  isArticle10={isArticle10} />
                 {!isForest && (
                   <GeneralForm
                     value={state.generalInput}
@@ -339,6 +342,7 @@ export default function App() {
                 result={dischargeResult}
                 waterDepthM={state.structureInput.waterDepthM}
                 allowableDischargeM3s={design.basic.allowableDischargeM3s}
+                isArticle10={isArticle10}
                 onChange={(generalInput) => setState((s) => ({ ...s, generalInput }))}
               />
             )}

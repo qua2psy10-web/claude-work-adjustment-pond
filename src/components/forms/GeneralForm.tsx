@@ -1,4 +1,4 @@
-import { orificeSize } from '../../calc/orifice'
+import { newUpperOrifice, orificeSize } from '../../calc/orifice'
 import type { ReactNode } from 'react'
 import { NumberInput } from '../NumberInput'
 import { DAM_TYPE_LABELS, type DamType } from '../../standards/forest'
@@ -69,6 +69,35 @@ export function GeneralForm({ value, prefecture, returnPeriodYears, result, erro
             {standard.plan1 && <option value="plan1">雨水排水計画その1（地域別の容量）</option>}
           </select>
         </Field>
+      )}
+      {standard.article10 && (
+        <div className="space-y-4">
+          <Field label="洪水調節容量の計算方法"
+            note={value.article10 ? '③構造設計の池の寸法と④放流設備のオリフィスを使って、降雨の貯留を追跡します' : '県の手引きは、宅地造成や工業団地では第10条で求めることを原則としています'}>
+            <select value={value.article10 ? 'article10' : 'article11'} className={inputCls}
+              onChange={(e) => {
+                const article10 = e.target.value === 'article10'
+                // 下段と上段の2段で調節するため、上段の欄（空欄は自動）を用意する
+                onChange({ ...value, article10, upperOrifices: article10 && value.upperOrifices.length === 0 ? [newUpperOrifice()] : value.upperOrifices })
+              }}>
+              <option value="article11">第11条 簡便式</option>
+              <option value="article10">第10条 2段階の調節（貯留追跡計算）</option>
+            </select>
+          </Field>
+          {value.article10 && (
+            <Field label="開発前の洪水到達時間 (分)" note="流入時間（30分以内）＋流下時間。開発前のピーク流量の計算に使います。1分単位で入力します">
+              <NumberInput step={1} className={inputCls} value={value.preConcentrationTimeMin} onChange={(n) => set('preConcentrationTimeMin', n)} />
+            </Field>
+          )}
+          {result?.article10 && (
+            <div className="text-xs text-gray-600 bg-gray-50 rounded p-3 space-y-1">
+              <p className="font-semibold text-gray-700">第10条の条件</p>
+              {result.article10.lowYears !== null && <p>1/{result.article10.lowYears}年まで: 下流の流過能力 {result.article10.capacityM3s.toFixed(3)} m³/s 以下</p>}
+              <p>1/{result.article10.planYears}年: {result.article10.planAllowableM3s.toFixed(3)} m³/s 以下（開発前のピーク流量 {result.article10.planPeakM3s.toFixed(3)} m³/s）</p>
+              <p>降雨継続時間: {result.article10.durationHours}時間（流過能力の比流量 {result.article10.specificDischarge.toFixed(2)} m³/s/km²）</p>
+            </div>
+          )}
+        </div>
       )}
       {standard.plan1 && value.storageMethod === 'plan1' && (
         <div className="space-y-3">

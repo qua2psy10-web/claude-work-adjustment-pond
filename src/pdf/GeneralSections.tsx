@@ -55,6 +55,7 @@ export function GeneralBasinPage({ general, standard, allowableDischargeM3s, pag
         <Text style={styles.calcLine}>
           Qa = {r.plan1 ? `${r.plan1.dischargeRate} × ${f3(r.basinAreaHa)} = ` : ''}{f3(allowableDischargeM3s)} (m³/s)　　比流量 q = Qa / A = {f3(allowableDischargeM3s / r.basinAreaHa)} (m³/s/ha)
         </Text>
+        {r.article10 && <Text style={styles.calcLine}>1/{r.article10.planYears} 年確率の値である。確率年ごとの許容放流量は 2.2 に示す。</Text>}
       </View>
 
       <Text style={styles.clause}>3) 設計堆砂量</Text>
