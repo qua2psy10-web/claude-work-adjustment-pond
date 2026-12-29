@@ -68,6 +68,7 @@ const CHOICES: Record<string, readonly string[]> = {
   'forestInput.damType': Object.keys(DAM_TYPE_LABELS),
   'generalInput.pondType': Object.keys(DAM_TYPE_LABELS),
   'generalInput.storageMethod': ['exact', 'simplified', 'plan1'],
+  'generalInput.fillMaterial': ['', ...(GENERAL_STANDARDS.ibaraki.fillMaterials?.map((m) => m.id) ?? [])],
   'generalInput.plan1Area': ['', ...(GENERAL_STANDARDS.chiba.plan1?.areas.map((a) => a.id) ?? [])],
   'generalInput.orificeShape': Object.keys(ORIFICE_SHAPE_LABELS),
   'generalInput.upperOrifices[].shape': Object.keys(ORIFICE_SHAPE_LABELS),

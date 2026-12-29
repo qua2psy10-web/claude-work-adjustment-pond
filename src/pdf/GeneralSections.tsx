@@ -86,7 +86,7 @@ export function GeneralStructureSection({ general }: { general: GeneralDesign })
               設計流量 Qs = {r.spillway.factor} × 1/360 × {f3(r.runoff)} × {f3(r.spillway.intensityMmhr)} × {f3(r.basinAreaHa)} = {f3(r.spillway.dischargeM3s)} (m³/s)　（{r.spillway.returnPeriod}年確率）
             </Text>
             <Text style={styles.calcLine}>
-              越流水深 Hs = ( Qs / ( {r.spillway.coeff} × {f2(input.spillwayWidthM)} ) )^(2/3) = {f3(r.spillway.headM)} (m)　　Hs + 0.6 = {f3(r.requiredFreeboardM)} (m)
+              越流水深 Hs = ( Qs / ( {r.spillway.coeff} × {f2(input.spillwayWidthM)} ) )^(2/3) = {f3(r.spillway.headM)} (m)　　{r.requiredFreeboardM > r.spillway.headM + 1e-9 && `Hs + 0.6 = ${f3(r.requiredFreeboardM)} (m)`}
             </Text>
           </>
         ) : (

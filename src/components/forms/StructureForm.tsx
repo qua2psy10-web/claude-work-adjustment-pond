@@ -16,7 +16,7 @@ interface Props {
 }
 
 const CHECK_COLORS: Record<CheckStatus, string> = {
-  ok: 'text-green-700', ng: 'text-red-600', unconfirmed: 'text-amber-700',
+  ok: 'text-green-700', ng: 'text-red-600', unconfirmed: 'text-amber-700', none: 'text-gray-600',
 }
 
 function CheckNote({ check }: { check: StandardCheck }) {

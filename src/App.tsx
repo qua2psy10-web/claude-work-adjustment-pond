@@ -126,7 +126,8 @@ export default function App() {
     return {
       general: result && {
         input, result,
-        checks: checkGeneral(standard, input.pondType, state.structureInput, result.requiredFreeboardM),
+        checks: checkGeneral(standard, input.pondType, state.structureInput, result.requiredFreeboardM,
+          { fillMaterial: input.fillMaterial, alternative: result.spillwayAlternative }),
       },
       generalErrors: errors,
     }
@@ -217,18 +218,22 @@ export default function App() {
     return general ? checkGeneralRelease(base, general.result, state.structureInput, state.dischargeInput) : base
   }, [state.dischargeInput, state.structureInput, structureResult, forest, general, orificeSillM, design.basic.allowableDischargeM3s])
 
-  const hasOutlet = general !== null && GENERAL_STANDARDS[state.basic.prefecture].outletPipe
+  const hasOutlet = general !== null
+  const generalStandard = GENERAL_STANDARDS[state.basic.prefecture]
   const outlet = useMemo(() => {
-    if (!hasOutlet || !general || !dischargeResult) return null
+    if (!general || !dischargeResult) return null
     const { exact, spillway } = general.result
+    const { outlet: rule, surfaces } = generalStandard
     return calcOutlet({
-      input: state.outletInput,
+      input: { ...state.outletInput, shaftSpillway: rule.shaftSpillway && state.outletInput.shaftSpillway },
+      minDiameterMm: rule.minDiameterMm(general.input.areas[surfaces[0].key] ?? 0, state.outletInput.lengthM),
+      airPipeMm: rule.airPipeMm(state.structureInput.waterDepthM),
       allowableM3s: design.basic.allowableDischargeM3s,
       dischargeM3s: dischargeResult.totalDischargeM3s,
       controlled: !exact || exact.orifices.length > 0,
       spillwayFlowM3s: spillway?.dischargeM3s ?? null,
     })
-  }, [hasOutlet, general, dischargeResult, state.outletInput, design.basic.allowableDischargeM3s])
+  }, [general, generalStandard, dischargeResult, state.outletInput, state.structureInput.waterDepthM, design.basic.allowableDischargeM3s])
 
   const isPlan1 = !isForest && state.generalInput.storageMethod === 'plan1' && GENERAL_STANDARDS[state.basic.prefecture].plan1 !== null
   const hasForms = !isForest && state.basic.prefecture === 'chiba'
@@ -359,6 +364,7 @@ export default function App() {
               <OutletForm
                 value={state.outletInput}
                 result={outlet}
+                standard={generalStandard.outlet}
                 hasSpillway={Boolean(general?.result.spillway)}
                 onChange={(outletInput) => setState((s) => ({ ...s, outletInput }))}
               />

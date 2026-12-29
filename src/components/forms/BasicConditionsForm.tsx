@@ -41,7 +41,7 @@ export function BasicConditionsForm({ value, standard, plan1AllowableM3s, onChan
             onChange={(e) => set('basis', e.target.value as DesignBasis)}
             className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
           >
-            <option value="general">防災調整池（恒久施設）</option>
+            <option value="general">{GENERAL_STANDARDS[value.prefecture].basisLabel}</option>
             <option value="forest">林地開発許可（森林法）</option>
           </select>
         </div>

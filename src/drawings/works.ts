@@ -1,6 +1,6 @@
 import type { ExactResult } from '../calc/general'
 import { orificeSize, type PondOrifice } from '../calc/orifice'
-import { AIR_PIPE_MM, type OutletResult } from '../calc/outlet'
+import type { OutletResult } from '../calc/outlet'
 import type { SpillwayResult } from '../calc/spillway'
 import type { DischargeInput, StructureInput } from '../types'
 import type { StageLevel } from './levels'
@@ -29,7 +29,7 @@ export interface Opening { name: string; circle: boolean; widthM: number; height
 export interface DischargeWorks {
   openings: Opening[]
   weir: { lengthM: number; crestM: number } | null  // 簡便な計算での越流堰
-  outlet: { diameterM: number; slopeInv: number } | null
+  outlet: { diameterM: number; slopeInv: number; airPipeMm: number } | null
   spillway: { widthM: number; headM: number; shaft: boolean } | null
   noControl: boolean                                // 洪水調節が不要
   wallM: number
@@ -65,7 +65,7 @@ export function dischargeWorks(p: {
   return {
     openings,
     weir,
-    outlet: outlet && { diameterM, slopeInv: outlet.slopeInv },
+    outlet: outlet && { diameterM, slopeInv: outlet.slopeInv, airPipeMm: outlet.airPipeMm },
     spillway: spillway && { widthM: p.spillwayWidthM, headM: spillway.headM, shaft: Boolean(outlet) && p.shaft },
     noControl: exact !== null && exact.orifices.length === 0,
     wallM: input.wallM || WALL_M,
@@ -216,16 +216,16 @@ function sideDrawing(s: StructureInput, levels: StageLevel[], bedM: number, w: D
   const right: { y: number; label: string }[] = []
   let xr = xe
   if (w.outlet) {
-    const { diameterM, slopeInv } = w.outlet, drop = (PIPE_M + w.wallM) / slopeInv
+    const { diameterM, slopeInv, airPipeMm } = w.outlet, drop = (PIPE_M + w.wallM) / slopeInv
     xr = xe + PIPE_M * k
     // 放流管（管底は下流へ 1/n で下がる）
     sheet.path([[xo, y(invert + diameterM)], [xr, y(invert + diameterM - drop)], [xr, y(invert - drop)], [xo, floor]], { closed: true, fill: WHITE, width: 1 })
     sheet.line(xo, y(invert + diameterM / 2), xr + 4, y(invert + diameterM / 2 - drop), 0.3, CENTER)
     // 給気管
-    const air = Math.max(1.5, (AIR_PIPE_MM / 1000) * k), xa = xe + 0.2 * k
+    const air = Math.max(1.5, (airPipeMm / 1000) * k), xa = xe + 0.2 * k
     if (invert + diameterM < topM) {
       sheet.rect(xa, y(topM) - 5, air, y(invert + diameterM) - y(topM) + 5, { fill: WHITE, width: 0.6 })
-      right.push({ y: y(topM) - 2, label: `給気管 φ${AIR_PIPE_MM} mm（標準）` })
+      right.push({ y: y(topM) - 2, label: `給気管 φ${airPipeMm} mm（標準）` })
       sheet.line(xa + air, y(topM) - 2, xr + 6, y(topM) - 2, 0.3)
     }
     right.push({ y: y(invert + diameterM / 2 - drop), label: `放流管 φ${Math.round(diameterM * 1000)} mm　I = 1/${slopeInv}` })
