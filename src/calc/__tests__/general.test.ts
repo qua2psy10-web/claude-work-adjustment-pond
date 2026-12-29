@@ -62,7 +62,7 @@ describe('calcGeneral 茨城県', () => {
 
   it('許容放流量の比流量が 2.0 m³/s/km² より小さいと、必要な降雨継続時間を知らせる', () => {
     const { advice } = GENERAL_STANDARDS.ibaraki
-    const text = (allowableM3s: number) => advice!({ developedHa: 10, areaHa: 10, allowableM3s, pondType: 'excavated' }).join()
+    const text = (allowableM3s: number) => advice!({ developedHa: 10, areaHa: 10, allowableM3s, article10: false, pondType: 'excavated' }).join()
     expect(text(0.2)).not.toContain('比流量')
     expect(text(0.15)).toContain('48時間とする')
     expect(text(0.1)).toContain('72時間とする')

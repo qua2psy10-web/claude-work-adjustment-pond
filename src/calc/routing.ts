@@ -6,7 +6,7 @@ import { calcRainfallIntensity, MAX_DURATION_MIN } from './hydrology'
 
 const GRAVITY = 9.81
 const WEIR_REGIME_COEFF = 1.8
-const END_MIN = 2 * MAX_DURATION_MIN
+const DRAIN_MIN = MAX_DURATION_MIN     // 雨がやんだ後も追跡する時間
 
 export interface RectOrifice { widthM: number; heightM: number; count: number; coeff: number }
 
@@ -32,9 +32,9 @@ export interface RoutingResult {
   outflow: number[]       // 計算間隔ごとの流出量（越流を含む）
 }
 
-// 後方集中型降雨。洪水到達時間 tc ごとの強度を古い順に並べる（24時間に満たない端数は切り上げる）
-export function rearConcentratedRain(coeff: RainfallCoefficients, tc: number): number[] {
-  const n = Math.ceil(MAX_DURATION_MIN / tc - 1e-9)
+// 後方集中型降雨。洪水到達時間 tc ごとの強度を古い順に並べる（降雨継続時間に満たない端数は切り上げる）
+export function rearConcentratedRain(coeff: RainfallCoefficients, tc: number, durationMin = MAX_DURATION_MIN): number[] {
+  const n = Math.ceil(durationMin / tc - 1e-9)
   const cumulative = (k: number) => (k === 0 ? 0 : k * calcRainfallIntensity(k * tc, coeff))
   return Array.from({ length: n }, (_, i) => cumulative(n - i) - cumulative(n - i - 1))
 }
@@ -75,10 +75,10 @@ const substeps = (tc: number) => Math.max(1, Math.ceil(tc))
 
 // 計算間隔ごとの流入量。flows は各降雨時間の終わりの合理式流量 (m³/s)
 // 各降雨による三角形ハイドログラフ（底辺 2tc）の重ね合わせ = 降雨終了時の流量を直線で結んだもの
-export function hydrograph(flows: number[], tc: number): number[] {
+export function hydrograph(flows: number[], tc: number, durationMin = MAX_DURATION_MIN): number[] {
   const peaks = [0, ...flows]
   const sub = substeps(tc)
-  return Array.from({ length: Math.ceil(END_MIN / tc) * sub + 1 }, (_, s) => {
+  return Array.from({ length: Math.ceil((durationMin + DRAIN_MIN) / tc) * sub + 1 }, (_, s) => {
     const x = s / sub, i = Math.floor(x + 1e-9)
     const a = peaks[i] ?? 0
     return a + ((peaks[i + 1] ?? 0) - a) * (x - i)

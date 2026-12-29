@@ -21,6 +21,7 @@ import { FLOOD_TITLE, ForestBasinPage, ForestFloodPage, ForestSpillwaySection, R
 import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
 import { ORIFICE_SHAPE_LABELS, orificeSize } from '../calc/orifice'
 import { Plan1DischargeSection, Plan1StorageBody } from './Plan1Sections'
+import { ARTICLE10_TITLE, Article10Page } from './Article10Section'
 import { ExactCharts, ExactMiniCharts, ExactDischargeSection, ExactStorageBody, PeriodsPage, GravelPage, InfiltrationPage, OnsitePage, AppendixPages, appendixTables, gravelSection, onsiteSection, orificeRows, orificeTypeLabel } from './ExactSections'
 
 // Noto Sans JP（publicディレクトリにバンドル）で日本語フォントを登録
@@ -165,6 +166,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const design = fr ?? gr
   const exact = gr?.exact ?? null
   const plan1 = gr?.plan1 ?? null
+  const article10 = gr?.article10 ?? null
   const generalStandard = GENERAL_STANDARDS[basic.prefecture]
   const forestStandard = FOREST_STANDARDS[basic.prefecture]
   const region = standard?.rainfall.regions[basic.rainfallRegion]
@@ -189,7 +191,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   // 浸透施設・オンサイト貯留施設・砕石空隙貯留浸透施設を見込む場合は、それぞれの節（1ページ）が 2.1 の後に加わる
   const flood = fr?.flood ?? null                    // 水害の防止（2.2 の1ページが加わる）
   const release = dischargeResult?.release ?? null
-  const extra = (design ? 1 : 0) + (flood ? 1 : 0) + (infiltration ? 1 : 0) + (onsite ? 1 : 0) + (gravel ? 1 : 0)
+  const extra = (design ? 1 : 0) + (flood ? 1 : 0) + (article10 ? 1 : 0) + (infiltration ? 1 : 0) + (onsite ? 1 : 0) + (gravel ? 1 : 0)
   const basinTitle = fr ? '2.1 流域条件及び許容放流量' : '2.1 流域条件及び設計堆砂量'
   const sec = (n: number) => `2.${n + extra}`
   const chartTitle = `${sec(2)} ${exact ? 'ハイエトグラフ、ハイドログラフ及び水位・貯留量曲線' : 'ハイドログラフ及び貯留量曲線'}`
@@ -283,6 +285,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <View style={styles.tocRow}><Text style={styles.tocChapter}>2章 流域</Text><Text style={styles.tocPage}>2</Text></View>
         {design && <View style={styles.tocRow}><Text style={styles.tocSection}>{basinTitle}</Text><Text style={styles.tocPage}>2</Text></View>}
         {flood && <View style={styles.tocRow}><Text style={styles.tocSection}>{FLOOD_TITLE}</Text><Text style={styles.tocPage}>3</Text></View>}
+        {article10 && <View style={styles.tocRow}><Text style={styles.tocSection}>{ARTICLE10_TITLE}</Text><Text style={styles.tocPage}>3</Text></View>}
         {infiltration && <View style={styles.tocRow}><Text style={styles.tocSection}>2.2 浸透施設</Text><Text style={styles.tocPage}>3</Text></View>}
         {exact && onsite && <View style={styles.tocRow}><Text style={styles.tocSection}>2.{onsiteSection(exact)} オンサイト貯留施設</Text><Text style={styles.tocPage}>{onsiteSection(exact) + 1}</Text></View>}
         {exact && gravel && <View style={styles.tocRow}><Text style={styles.tocSection}>2.{gravelSection(exact)} 砕石空隙貯留浸透施設</Text><Text style={styles.tocPage}>{gravelSection(exact) + 1}</Text></View>}
@@ -323,6 +326,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           <KVRow label="流域面積 A (ha)" value={f3(basic.basinAreaHa)} />
           {general && <KVRow label="調整池の形式" value={DAM_TYPE_LABELS[general.input.pondType]} />}
           {general && generalStandard.exactMethod && <KVRow label="洪水調節容量の計算方法" value={exact ? '厳密計算法（後方集中型降雨・貯留追跡計算）' : plan1 ? '雨水排水計画その１（地域別の1ha当たりの容量）' : '簡便式'} />}
+          {general && generalStandard.article10 && <KVRow label="洪水調節容量の計算方法" value={article10 ? '技術基準 第10条（2段階の調節・貯留追跡計算）' : '技術基準 第11条（簡便式）'} />}
           <KVRow label="降雨強度式の地域" value={region?.name ?? '－'} />
           <KVRow label="流出係数 f" value={f3(runoffC)} />
           <KVRow label="許容放流量 Qa (m³/s)" value={`${f3(basic.allowableDischargeM3s)}${extraPeriods.map((x) => `　　1/${x.returnPeriodYears} 年確率 ${f3(x.allowableM3s)}`).join('')}`} />
@@ -337,6 +341,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <GeneralBasinPage general={general} standard={generalStandard}
           allowableDischargeM3s={basic.allowableDischargeM3s} pageNo={2} />
       )}
+      {exact && article10 && <Article10Page plan={article10} exact={exact} pageNo={3} />}
       {general && exact && infiltration && <InfiltrationPage general={general} exact={exact} pageNo={3} />}
       {general && exact && onsite && (
         <OnsitePage general={general} exact={exact} pageNo={onsiteSection(exact) + 1} appendixRef={refOf('onsite')} />
@@ -704,7 +709,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           <ItemRow item="計画降雨超過確率" unit="年" value={String(basic.returnPeriodYears)} />
           <ItemRow item="流出率 f" unit="－" value={f3(runoffC)} note={isForest ? '開発中・開発後の大きい値' : '面積による加重平均'} />
           <ItemRow item="洪水到達時間" unit="min" value={f1(hydrologyInput.concentrationTimeMin)} />
-          <ItemRow item="許容放流量 Qa" unit="m³/s" value={f3(basic.allowableDischargeM3s)} note={fr ? `${fr.allowableBasis}による` : ''} />
+          <ItemRow item="許容放流量 Qa" unit="m³/s" value={f3(basic.allowableDischargeM3s)} note={fr ? `${fr.allowableBasis}による` : article10 ? `1/${basic.returnPeriodYears} 年確率（2.2 による）` : ''} />
           <ItemRow item="計画流出量 Q" unit="m³/s" value={hydrologyResult ? f3(hydrologyResult.peakFlowM3s) : '－'} />
           {infiltration && (
             <ItemRow item="設計浸透量" unit="m³/h" value={f1(infiltration.zones.reduce((s, z) => s + z.design.designM3h, 0))}

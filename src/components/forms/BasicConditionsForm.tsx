@@ -8,10 +8,11 @@ interface Props {
   value: BasicConditions
   standard: PrefectureStandard
   plan1AllowableM3s?: number       // 雨水排水計画その１で面積から決まる許容放流量
+  isArticle10?: boolean            // 茨城県の技術基準 第10条。下流の流過能力を入力する
   onChange: (v: BasicConditions) => void
 }
 
-export function BasicConditionsForm({ value, standard, plan1AllowableM3s, onChange }: Props) {
+export function BasicConditionsForm({ value, standard, plan1AllowableM3s, isArticle10, onChange }: Props) {
   const set = <K extends keyof BasicConditions>(key: K, v: BasicConditions[K]) =>
     onChange({ ...value, [key]: v })
 
@@ -94,7 +95,7 @@ export function BasicConditionsForm({ value, standard, plan1AllowableM3s, onChan
         )}
         {!isForest && plan1AllowableM3s === undefined && (
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="allowable">許容放流量 (m³/s)</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="allowable">{isArticle10 ? '下流の流過能力 Qc (m³/s)' : '許容放流量 (m³/s)'}</label>
             <NumberInput
               id="allowable"
               step={0.001}
@@ -102,6 +103,7 @@ export function BasicConditionsForm({ value, standard, plan1AllowableM3s, onChan
               onChange={(n) => set('allowableDischargeM3s', n)}
               className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
             />
+            {isArticle10 && <p className="text-xs text-gray-500 mt-1">下流の水路や河川が流せる流量のうち、最も小さい値。1/{value.returnPeriodYears}年の許容放流量は開発前のピーク流量から自動で決めます</p>}
           </div>
         )}
       </div>

@@ -467,3 +467,23 @@ it('使い方の説明書を別の画面で開くリンクがある', () => {
   expect(link.getAttribute('href')).toMatch(/manual\.pdf$/)
   expect(link.target).toBe('_blank')
 })
+
+it('茨城県で第10条を選ぶと、2段のオリフィスを自動で決め、確率年ごとに判定する', async () => {
+  render(<App />)
+  const state = defaultState()
+  state.hydrologyInput.concentrationTimeMin = 10
+  Object.assign(state.structureInput, { shape: 'trapezoidal', bottomWidthM: 50, poolLengthM: 80, waterDepthM: 3, slopeRatio: 2 })
+  fireEvent.change(screen.getByLabelText('案件ファイル'), { target: { files: [new File([serializeProject(state)], 'a.json')] } })
+  await screen.findByText(/を開きました/)
+  change(screen.getByLabelText(/^開発する土地の面積/), '10')
+  change(screen.getByLabelText('許容放流量 (m³/s)'), '0.2')
+  change(screen.getByLabelText(/^洪水調節容量の計算方法/), 'article10')
+  expect(screen.getByLabelText('下流の流過能力 Qc (m³/s)')).toBeTruthy()
+  expect(screen.getByText(/開発前の到達時間: /)).toBeTruthy()
+  change(screen.getByLabelText(/^開発前の洪水到達時間/), '30')
+  expect(screen.getByText(/^1\/30年: 1\.779 m³\/s 以下/)).toBeTruthy()
+  fireEvent.click(screen.getAllByText(/放流設備/)[0])
+  expect(screen.getByText('✓ 放流量 OK')).toBeTruthy()
+  expect(screen.getByText('間の確率年の確認')).toBeTruthy()
+  expect((screen.getByLabelText('2段目 敷高（池底から）(m)') as HTMLInputElement).value).toBe('')
+})
