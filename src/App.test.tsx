@@ -99,11 +99,11 @@ describe('従来モード', () => {
     expect(period()).toBe('50')
   })
 
-  it('千葉県のフィルダムは余裕高と勾配の不足を警告し、茨城県の掘込式は未確認と表示する', () => {
+  it('千葉県のフィルダムは余裕高と勾配の不足を警告し、茨城県の掘込式は規定なしと表示する', () => {
     render(<App />)
     change(screen.getByLabelText(/^開発する土地の面積/), '2')
     fireEvent.click(screen.getByText(/③ 構造設計/))
-    expect(screen.getAllByText('未確認').length).toBe(2)
+    expect(screen.getAllByText('規定なし').length).toBe(2)
     fireEvent.click(screen.getByText(/① 基本条件/))
     change(screen.getByDisplayValue('茨城県'), 'chiba')
     change(screen.getByLabelText(/^不浸透域の面積/), '2')
@@ -234,11 +234,19 @@ it('砕石空隙貯留浸透施設を入力すると洪水調節容量が減り�
   expect(screen.getByText(/集水面積（不浸透域）の合計が不浸透域の面積を超えています/)).toBeTruthy()
 })
 
-it('千葉県では放流管の口径を計算し、茨城県では表示しない', () => {
+it('放流管の口径を計算する。茨城県は開発面積 5ha 以上で最小管径も判定する', () => {
   render(<App />)
-  change(screen.getByLabelText(/^開発する土地の面積/), '1')
+  change(screen.getByLabelText(/^開発する土地の面積/), '5')
+  change(screen.getByLabelText(/^許容放流量/), '0.1')
   fireEvent.click(screen.getByText(/④ 放流設備/))
-  expect(screen.queryByText(/放流管の口径/)).toBeNull()
+  change(screen.getByLabelText(/^管の勾配/), '100')
+  expect(screen.getByText('φ600 mm')).toBeTruthy()
+  change(screen.getByLabelText(/^管長/), '50')
+  expect(screen.getByText('φ1000 mm')).toBeTruthy()
+  change(screen.getByLabelText(/^採用する内径/), '600')
+  expect(screen.getByText('✗ 放流管の口径不足')).toBeTruthy()
+  change(screen.getByLabelText(/^採用する内径/), '')
+  change(screen.getByLabelText(/^管の勾配/), '')
   fireEvent.click(screen.getByText(/① 基本条件/))
   change(screen.getByDisplayValue('茨城県'), 'chiba')
   change(screen.getByLabelText(/^不浸透域の面積/), '1')

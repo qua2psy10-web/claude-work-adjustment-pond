@@ -1,8 +1,8 @@
 import type { DamType } from '../standards/forest'
 import type { RainfallCoefficients } from '../standards/rainfall'
 import {
-  FREEBOARD_DAM_M, FREEBOARD_EXCAVATED_M, SPILLWAY_FACTOR,
-  type GeneralStandard, type SedimentOption,
+  FREEBOARD_EXCAVATED_M, SPILLWAY_FACTOR,
+  type FillMaterial, type GeneralStandard, type SedimentOption,
 } from '../standards/general'
 import type { DischargeInput, StructureInput } from '../types'
 import type { DischargeCalcResult } from './discharge'
@@ -34,6 +34,7 @@ export interface GeneralInput {
   sedimentAreaHa: number          // 0 = 県の既定の範囲
   pondType: DamType
   spillwayWidthM: number
+  fillMaterial: string            // 堤体の土質。'' = 未選択（勾配を土質で定める県だけで使う）
   storageMethod: StorageMethod    // 厳密計算法を標準とする県でのみ有効
   plan1Area: string               // その１の区域。'' = 未選択
   orificeShape: OrificeShape      // 1段目（最下段）。敷高は設計堆砂面
@@ -124,6 +125,7 @@ export interface GeneralResult {
   sedimentM3: number
   requiredStorageM3: number       // 洪水調節容量 + 堆砂量
   spillway: SpillwayResult | null
+  spillwayAlternative: SpillwayResult | null   // 県の資料にある、もう一方の規模での計算
   requiredFreeboardM: number
   exact: ExactResult | null
   plan1: Plan1Result | null
@@ -132,18 +134,19 @@ export interface GeneralResult {
   warnings: string[]
 }
 
-export type CheckStatus = 'ok' | 'ng' | 'unconfirmed'
+// none = 県の資料に数値の規定がない
+export type CheckStatus = 'ok' | 'ng' | 'unconfirmed' | 'none'
 export interface StandardCheck { status: CheckStatus; required: string; note: string }
 export interface GeneralChecks { freeboard: StandardCheck; slope: StandardCheck }
 export interface GeneralDesign { input: GeneralInput; result: GeneralResult; checks: GeneralChecks }
 
-export const CHECK_LABELS: Record<CheckStatus, string> = { ok: 'OK', ng: 'NG', unconfirmed: '未確認' }
+export const CHECK_LABELS: Record<CheckStatus, string> = { ok: 'OK', ng: 'NG', unconfirmed: '未確認', none: '規定なし' }
 
 export const ORIFICE_COEFF_DEFAULT = 0.6
 
 export const defaultGeneralInput = (): GeneralInput => ({
   areas: {}, capRunoff: false, sedimentOption: '', sedimentYears: 0, sedimentAreaHa: 0,
-  pondType: 'excavated', spillwayWidthM: 3,
+  pondType: 'excavated', fillMaterial: '', spillwayWidthM: 3,
   storageMethod: 'exact', plan1Area: '', orificeShape: 'rect', orificeDiameterM: 0, orificeWidthM: 0, orificeHeightM: 0,
   orificeCount: 1, orificeCoeff: ORIFICE_COEFF_DEFAULT, upperOrifices: [], extraPeriods: [],
   infiltration: defaultInfiltrationInput(),
@@ -478,11 +481,15 @@ export function calcGeneral(p: {
     rainfallIntensityMmhr: calcRainfallIntensity(p.concentrationTimeMin, coeff),
   } : simplified
 
-  const spillway = input.pondType === 'excavated' ? null : calcSpillway({
-    rainfall: p.rainfall, returnPeriod: standard.spillwayReturnPeriod(areas[0]),
-    concentrationTimeMin: p.concentrationTimeMin, runoff, areaHa: area,
-    factor: SPILLWAY_FACTOR, widthM: input.spillwayWidthM, coeff: standard.spillwayCoeff,
+  const rainfall = p.rainfall
+  const spillwayFor = (scale: { returnPeriod: number; factor: number }) => calcSpillway({
+    ...scale, rainfall, concentrationTimeMin: p.concentrationTimeMin, runoff, areaHa: area,
+    widthM: input.spillwayWidthM, coeff: standard.spillwayCoeff,
   })
+  const dam = input.pondType !== 'excavated'
+  const spillway = dam ? spillwayFor({ returnPeriod: standard.spillwayReturnPeriod(areas[0]), factor: SPILLWAY_FACTOR }) : null
+  const alternative = dam ? standard.spillwayAlternative?.(areas[0]) : null
+  const spillwayAlternative = alternative ? spillwayFor(alternative) : null
 
   const warnings: string[] = []
   if (!plan1 && p.returnPeriod < standard.standardReturnPeriod) {
@@ -493,8 +500,11 @@ export function calcGeneral(p: {
   }
   if (sedimentArea > area + 0.0005) warnings.push('堆砂量の対象面積が流域面積を超えています。')
   if (flood.requiredStorageM3 > 0) {
-    if (!exact && !plan1 && flood.criticalDurationMin >= MAX_DURATION_MIN) warnings.push(UNCONVERGED_WARNING)
-    if (allowableM3s / area < 0.02) {
+    if (!exact && !plan1 && flood.criticalDurationMin >= MAX_DURATION_MIN) {
+      warnings.push(standard.exactMethod ? UNCONVERGED_WARNING
+        : UNCONVERGED_WARNING.replace('厳密計算法で確認してください。', '継続時間を24時間より長くした計算で、別に確認してください。'))
+    }
+    if (allowableM3s / area < 0.02 && !standard.advice) {      // advice に県の同じ目安がある
       warnings.push('許容放流比流量が 0.02 m³/s/ha 未満です。排水に長時間を要するため、容量の割増しを管理者と協議してください。')
     }
   }
@@ -527,9 +537,11 @@ export function calcGeneral(p: {
     warnings.push(...exact.periods.slice(1).filter((x) => !x.ok).map((x) =>
       `1/${x.returnPeriodYears} 年確率の最大放流量 ${x.routing.maxOutflowM3s.toFixed(3)} m³/s が、許容放流量 ${x.allowableM3s.toFixed(3)} m³/s を超えています。④放流設備でオリフィスの寸法や段の敷高を見直してください。`))
   }
-  if (spillway && standard.sedimentArea === 'first' && spillway.returnPeriod === 200) {
-    warnings.push('開発面積 5ha 以上の余水吐の規定は未確認のため、参考として 1/200 年確率の 1.2 倍で計算しています。')
+  if (spillway && spillwayAlternative) {
+    const { returnPeriod, factor, dischargeM3s, headM } = spillwayAlternative
+    warnings.push(`余水吐の規模は技術基準第21条（1/${spillway.returnPeriod} 年 × ${spillway.factor}）による。設計の手引きの計画諸元一覧表には 1/${returnPeriod} 年 × ${factor} とあり、この場合は設計流量 ${dischargeM3s.toFixed(3)} m³/s、越流水深 ${headM.toFixed(2)} m となる。どちらによるかを県に確認すること。`)
   }
+  warnings.push(...(standard.advice?.({ developedHa: areas[0], areaHa: area, allowableM3s: p.allowableDischargeM3s, pondType: input.pondType }) ?? []))
 
   return {
     errors: [],
@@ -540,13 +552,14 @@ export function calcGeneral(p: {
       sediment, sedimentYears: years, sedimentAreaHa: sedimentArea, sedimentM3,
       requiredStorageM3: flood.requiredStorageM3 + sedimentM3,
       spillway,
+      spillwayAlternative,
       exact,
       plan1,
       concentrationTimeMin: p.concentrationTimeMin,
       condition: exact || plan1 ? null : releaseCondition(
         { areaHa: area, runoffDesign: runoff, concentrationTimeMin: p.concentrationTimeMin },
         { returnPeriodYears: p.returnPeriod, coeff, allowableM3s: p.allowableDischargeM3s, basis: '' }),
-      requiredFreeboardM: spillway ? spillway.headM + FREEBOARD_DAM_M : FREEBOARD_EXCAVATED_M,
+      requiredFreeboardM: spillway ? spillway.headM + standard.freeboardDamM : FREEBOARD_EXCAVATED_M,
       warnings,
     },
   }
@@ -564,24 +577,60 @@ export function checkGeneralRelease(
 
 const EPS = 1e-9
 
-// 余裕高・のり面勾配を基準と比較する。県の規定を確認できていない項目は OK とせず「未確認」とする
+// 土質ごとの勾配。土質が未選択なら、すべての土質で満たす値かどうかだけを判定する
+function checkFillSlope(standard: GeneralStandard, materials: FillMaterial[], materialId: string, slopeRatio: number): StandardCheck {
+  const material = materials.find((m) => m.id === materialId)
+  const note = standard.slopeNote.fill
+  if (material) {
+    const downstream = `下流側は 1:${material.downstream} 以上（別途確認）`
+    return {
+      status: slopeRatio >= material.upstream - EPS ? 'ok' : 'ng', required: `上流側 1:${material.upstream} 以上`,
+      note: `技術基準 表-3-4 ${material.label}。${downstream}。${note}`,
+    }
+  }
+  const all = materials.map((m) => m.upstream), low = Math.min(...all), high = Math.max(...all)
+  return {
+    status: slopeRatio < low - EPS ? 'ng' : slopeRatio >= high - EPS ? 'ok' : 'unconfirmed',
+    required: `上流側 土質により 1:${low}～${high} 以上`,
+    note: `技術基準 表-3-4。①基本条件で堤体の土質を選ぶと判定する。${note}`,
+  }
+}
+
+// 余裕高・のり面勾配を基準と比較する。県の規定を確認できていない項目は OK とせず「未確認」、数値の規定がない項目は「規定なし」とする
 export function checkGeneral(
   standard: GeneralStandard, pondType: DamType, structure: StructureInput, requiredFreeboardM: number,
+  p: { fillMaterial?: string; alternative?: { returnPeriod: number; factor: number; headM: number } | null } = {},
 ): GeneralChecks {
   const enough = structure.freeboardM >= requiredFreeboardM - EPS
   const required = `${requiredFreeboardM.toFixed(2)} m 以上`
-  const freeboard: StandardCheck = standard.freeboardConfirmed
-    ? { status: enough ? 'ok' : 'ng', required, note: `余裕高 ${structure.freeboardM.toFixed(2)} m` }
-    : {
-        status: 'unconfirmed', required: `参考 ${required}`,
-        note: `県の規定は未確認。千葉県の手引の値を参考にすると${enough ? '満足' : '不足'}（余裕高 ${structure.freeboardM.toFixed(2)} m）`,
-      }
+  const freeboardRule = standard.freeboardRule[pondType]
+  const freeboardNote = standard.freeboardNote[pondType]
+  const actual = `余裕高 ${structure.freeboardM.toFixed(2)} m`
+  const alternativeM = p.alternative ? p.alternative.headM + standard.freeboardDamM : 0
+  let freeboard: StandardCheck
+  if (freeboardRule !== 'confirmed') {
+    freeboard = {
+      status: freeboardRule === 'none' ? 'none' : 'unconfirmed', required: `参考 ${required}`,
+      note: `${freeboardNote}に照らすと${enough ? '満足' : '不足'}（${actual}）`,
+    }
+  } else if (enough && p.alternative && structure.freeboardM < alternativeM - EPS) {
+    freeboard = {
+      status: 'unconfirmed', required,
+      note: `${actual}。第21条は満たすが、設計の手引きの一覧表の規模（1/${p.alternative.returnPeriod} 年 × ${p.alternative.factor}）では ${alternativeM.toFixed(2)} m 以上必要`,
+    }
+  } else {
+    freeboard = { status: enough ? 'ok' : 'ng', required, note: freeboardNote ? `${freeboardNote}。${actual}` : actual }
+  }
 
   const rule = standard.slope[pondType]
   const slopeNote = standard.slopeNote[pondType]
   let slope: StandardCheck
   if (structure.shape === 'rectangular' || (structure.shape === 'irregular' && structure.slopeRatio <= 0)) {
     slope = { status: 'unconfirmed', required: '－', note: '直壁のため勾配の比較は対象外。壁体の構造計算が別途必要' }
+  } else if (pondType === 'fill' && standard.fillMaterials) {
+    slope = checkFillSlope(standard, standard.fillMaterials, p.fillMaterial ?? '', structure.slopeRatio)
+  } else if (rule === 'none') {
+    slope = { status: 'none', required: '－', note: slopeNote }
   } else if (!rule) {
     slope = { status: 'unconfirmed', required: '－', note: slopeNote }
   } else {

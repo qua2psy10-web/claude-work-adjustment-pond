@@ -115,6 +115,14 @@ export function GeneralForm({ value, prefecture, returnPeriodYears, result, erro
             <NumberInput step={0.1} className={inputCls} value={value.spillwayWidthM} onChange={(n) => set('spillwayWidthM', n)} />
           </Field>
         )}
+        {value.pondType === 'fill' && standard.fillMaterials && (
+          <Field label="堤体の土質" note="法面勾配の基準が土質で変わります。かっこ内は土質分類の記号です">
+            <select value={value.fillMaterial} onChange={(e) => set('fillMaterial', e.target.value)} className={inputCls}>
+              <option value="">選択してください</option>
+              {standard.fillMaterials.map((m) => <option key={m.id} value={m.id}>{m.label}　上流 1:{m.upstream} 下流 1:{m.downstream}</option>)}
+            </select>
+          </Field>
+        )}
       </div>
 
       {standard.exactMethod && value.storageMethod === 'exact' && (
@@ -198,9 +206,11 @@ export function GeneralForm({ value, prefecture, returnPeriodYears, result, erro
           {result.spillway && <div>余水吐の設計流量: <strong>{result.spillway.dischargeM3s.toFixed(3)} m³/s</strong>（1/{result.spillway.returnPeriod} 年確率 × {result.spillway.factor}、越流水深 {result.spillway.headM.toFixed(2)} m）</div>}
         </div>
       )}
-      {[...(result?.warnings ?? []), ...standard.notes].map((w) => (
-        <p key={w} className="text-xs text-amber-800 bg-amber-50 rounded p-2">{w}</p>
-      ))}
+      <div className="space-y-2">
+        {[...(result?.warnings ?? []), ...standard.notes].map((w) => (
+          <p key={w} className="text-xs text-amber-800 bg-amber-50 rounded p-2">{w}</p>
+        ))}
+      </div>
     </div>
   )
 }

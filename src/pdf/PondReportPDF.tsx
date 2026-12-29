@@ -170,7 +170,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const region = standard?.rainfall.regions[basic.rainfallRegion]
   const coeff = region?.coefficients[basic.returnPeriodYears]
   const runoffC = fr?.designRunoff ?? gr?.runoff ?? 0
-  const basisTitle = isForest ? '林地開発許可（森林法）' : '防災調整池（恒久施設）'
+  const basisTitle = isForest ? '林地開発許可（森林法）' : generalStandard.basisLabel
   const formula = 'r = a / (t^n + b)'
   const intensityAt = (t: number) => (coeff ? calcRainfallIntensity(t, coeff) : 0)
   // 許容放流量に対応する降雨強度

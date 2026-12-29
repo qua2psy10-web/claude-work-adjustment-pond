@@ -43,7 +43,30 @@ describe('calcGeneral 茨城県', () => {
   it('県の標準より短い確率年は警告する', () => {
     const areas = { developed: 2 }
     expect(run('ibaraki', 'mito', { areas }, { y: 10 }).result!.warnings.join()).toContain('1/30')
-    expect(run('ibaraki', 'mito', { areas }).result!.warnings).toEqual([])
+    expect(run('ibaraki', 'mito', { areas }).result!.warnings.join()).not.toContain('1/30')
+  })
+
+  it('開発面積 5ha 以上では、第10条の原則と、余水吐の規模の食い違いを知らせる', () => {
+    const small = run('ibaraki', 'mito', { areas: { developed: 4.99 }, pondType: 'fill' }).result!
+    expect(small.spillway!.returnPeriod).toBe(30)
+    expect(small.spillwayAlternative).toBeNull()
+    expect(small.warnings.join()).not.toContain('第10条')
+    const r = run('ibaraki', 'mito', { areas: { developed: 5 }, pondType: 'fill' }).result!
+    expect(r.spillway).toMatchObject({ returnPeriod: 200, factor: 1.2 })
+    expect(r.spillwayAlternative).toMatchObject({ returnPeriod: 100, factor: 1.44 })
+    expect(r.spillwayAlternative!.dischargeM3s / r.spillway!.dischargeM3s).toBeGreaterThan(1.02)
+    expect(r.requiredFreeboardM).toBe(r.spillway!.headM)          // 第21条: 水位が堤体の高さを超えないこと
+    expect(r.warnings.join()).toContain('第10条')
+    expect(r.warnings.join()).toContain('1/100 年 × 1.44')
+  })
+
+  it('許容放流量の比流量が 2.0 m³/s/km² より小さいと、必要な降雨継続時間を知らせる', () => {
+    const { advice } = GENERAL_STANDARDS.ibaraki
+    const text = (allowableM3s: number) => advice!({ developedHa: 10, areaHa: 10, allowableM3s, pondType: 'excavated' }).join()
+    expect(text(0.2)).not.toContain('比流量')
+    expect(text(0.15)).toContain('48時間とする')
+    expect(text(0.1)).toContain('72時間とする')
+    expect(text(0.099)).toContain('72時間を超える時間とする')
   })
 })
 
@@ -214,9 +237,21 @@ describe('checkGeneral', () => {
     expect(checkGeneral(chiba, 'fill', { ...st, slopeRatio: 3 }, 0.9).slope.status).toBe('ok')
   })
 
-  it('茨城県: 原典未確認の項目は基準値を満たしても OK としない', () => {
-    expect(checkGeneral(ibaraki, 'excavated', st, 0.3).freeboard.status).toBe('unconfirmed')
-    expect(checkGeneral(ibaraki, 'fill', st, 0.9).slope.status).toBe('ng')
-    expect(checkGeneral(ibaraki, 'fill', { ...st, slopeRatio: 1.8 }, 0.9).slope.status).toBe('unconfirmed')
+  it('茨城県: 掘込式とコンクリートダムは数値の規定がなく、OK としない', () => {
+    expect(checkGeneral(ibaraki, 'excavated', st, 0.3)).toMatchObject({ freeboard: { status: 'none' }, slope: { status: 'none' } })
+    expect(checkGeneral(ibaraki, 'concrete', st, 0.3)).toMatchObject({ freeboard: { status: 'unconfirmed' }, slope: { status: 'unconfirmed' } })
+  })
+
+  it('茨城県のフィルダム: 勾配を土質で判定する（表-3-4）', () => {
+    const slope = (slopeRatio: number, fillMaterial = '') => checkGeneral(ibaraki, 'fill', { ...st, slopeRatio }, 0.3, { fillMaterial }).slope.status
+    expect([slope(2.9), slope(3), slope(3.4), slope(3.5)]).toEqual(['ng', 'unconfirmed', 'unconfirmed', 'ok'])
+    for (const m of ['gravelly', 'clayLow']) expect([slope(2.9, m), slope(3, m)]).toEqual(['ng', 'ok'])
+    for (const m of ['sandy', 'clayHigh']) expect([slope(3.4, m), slope(3.5, m)]).toEqual(['ng', 'ok'])
+  })
+
+  it('茨城県のフィルダム: 余裕高は越流水深以上（第21条）。手引きの規模で不足する場合は OK としない', () => {
+    const freeboard = (freeboardM: number) => checkGeneral(ibaraki, 'fill', { ...st, freeboardM }, 0.3,
+      { alternative: { returnPeriod: 100, factor: 1.44, headM: 0.32 } }).freeboard.status
+    expect([freeboard(0.29), freeboard(0.3), freeboard(0.32)]).toEqual(['ng', 'unconfirmed', 'ok'])
   })
 })

@@ -22,9 +22,9 @@ interface Props {
 }
 
 const standardCheck = (label: string, status: CheckStatus) => ({
-  label: { ok: `${label}（基準OK）`, ng: `${label}（基準を満たしていません）`, unconfirmed: `${label}（県の規定を確認してください）` }[status],
+  label: { ok: `${label}（基準OK）`, ng: `${label}（基準を満たしていません）`, unconfirmed: `${label}（県の規定を確認してください）`, none: `${label}（県の資料に数値の規定なし。設計者が確認してください）` }[status],
   ok: status !== 'ng',
-  unconfirmed: status === 'unconfirmed',
+  unconfirmed: status === 'unconfirmed' || status === 'none',
 })
 
 export function ReportPreview({ state, forest, general, structureOk, hydrologyResult, structureResult, dischargeResult, outlet, drawings }: Props) {

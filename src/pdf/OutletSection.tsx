@@ -1,5 +1,5 @@
 import { Text, View } from '@react-pdf/renderer'
-import { AIR_PIPE_MM, type OutletResult } from '../calc/outlet'
+import type { OutletResult } from '../calc/outlet'
 import { ItemHeader, ItemRow, styles } from './PondReportPDF'
 
 const f3 = (n: number) => n.toFixed(3)
@@ -21,14 +21,14 @@ export function OutletSection({ outlet: o }: { outlet: OutletResult }) {
       </View>
       <View style={styles.table}>
         <ItemHeader />
-        <ItemRow item="採用する内径" unit="mm" value={String(o.diameterMm)} note={o.autoSized ? '必要な内径以上で最小の呼び径' : '入力値'} />
+        <ItemRow item="採用する内径" unit="mm" value={String(o.diameterMm)} note={`${o.autoSized ? '条件を満たす最小の呼び径' : '入力値'}${o.minDiameterMm > 0 ? `　最小管径 ${o.minDiameterMm.toLocaleString()} mm` : ''}`} />
         <ItemRow item="水深（等流）" unit="m" value={o.flow ? f3(o.flow.depthM) : '－'}
           note={o.flow ? `流水断面積の割合 ${(o.flow.areaRatio * 100).toFixed(0)} %　流速 ${o.flow.velocityMs.toFixed(2)} m/s` : '自由水面を保てない'} />
         <ItemRow item="口径の判定" unit="－" value={o.ok ? 'OK' : 'NG'}
-          note={`${f3(o.diameterMm / 1000)} m ${o.ok ? '≥' : '<'} ${f3(o.requiredM)} m`} last />
+          note={o.diameterMm < o.minDiameterMm ? `最小管径 ${o.minDiameterMm.toLocaleString()} mm を下回る` : `${f3(o.diameterMm / 1000)} m ${o.ok ? '≥' : '<'} ${f3(o.requiredM)} m`} last />
       </View>
       <View style={styles.calcBlock}>
-        <Text style={styles.calcLine}>放流管ののみ口には、管内の気圧を保つため給気管（標準 φ{AIR_PIPE_MM} mm）を設ける。</Text>
+        <Text style={styles.calcLine}>放流管ののみ口には、管内の気圧を保つため給気管（標準 φ{o.airPipeMm} mm）を設ける。</Text>
       </View>
     </>
   )
