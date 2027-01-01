@@ -7,13 +7,13 @@ import { InfiltrationForm } from './InfiltrationForm'
 import { OnsiteForm } from './OnsiteForm'
 import { GravelForm } from './GravelForm'
 import { PeriodsForm } from './PeriodsForm'
-import { prefectureStandards } from '../../standards/ibaraki'
 import type { GeneralInput, GeneralResult, StorageMethod } from '../../calc/general'
 
 interface Props {
   value: GeneralInput
   prefecture: string
   returnPeriodYears: number
+  availableReturnPeriods: number[]
   result: GeneralResult | null
   errors: string[]
   onChange: (v: GeneralInput) => void
@@ -31,7 +31,7 @@ function Field({ label, note, children }: { label: string; note?: string; childr
   )
 }
 
-export function GeneralForm({ value, prefecture, returnPeriodYears, result, errors, onChange }: Props) {
+export function GeneralForm({ value, prefecture, returnPeriodYears, availableReturnPeriods, result, errors, onChange }: Props) {
   const standard = GENERAL_STANDARDS[prefecture]
   const set = <K extends keyof GeneralInput>(key: K, v: GeneralInput[K]) => onChange({ ...value, [key]: v })
   const developedHa = value.areas[standard.surfaces[0].key] ?? 0
@@ -159,7 +159,7 @@ export function GeneralForm({ value, prefecture, returnPeriodYears, result, erro
           <PeriodsForm
             value={value.extraPeriods}
             planYears={returnPeriodYears}
-            available={prefectureStandards[prefecture].availableReturnPeriods}
+            available={availableReturnPeriods}
             onChange={(v) => set('extraPeriods', v)}
           />
           <InfiltrationForm

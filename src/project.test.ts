@@ -99,6 +99,8 @@ describe('案件ファイル', () => {
     ['組み込みの名前の県', (i) => { i.basic.prefecture = 'constructor' }, '基本条件'],
     ['県と合わない地域', (i) => { i.basic.rainfallRegion = 'mito' }, '基本条件'],
     ['対応していない確率年', (i) => { i.basic.returnPeriodYears = 40 }, '基本条件'],
+    ['壊れた手入力の式', (i) => { i.basic.customRainfall.rows = [{ returnPeriodYears: 50, a: -1, n: 1, b: -0.1 }] }, '基本条件'],
+    ['多すぎる手入力の式', (i) => { i.basic.customRainfall.rows = Array(9).fill({ returnPeriodYears: 50, a: 1, n: 1, b: 1 }) }, '基本条件'],
     ['対応していない基準の県', (i) => { i.basic.prefecture = 'tochigi' }, '基本条件'],
     ['県と合わない堆砂量の区分', (i) => { i.generalInput.sedimentOption = 'large' }, '流域・調整池の条件'],
     ['長すぎる到達時間', (i) => { i.hydrologyInput.concentrationTimeMin = 3015 }, '水文計算'],
@@ -111,6 +113,19 @@ describe('案件ファイル', () => {
     // 直した結果は、もう一度保存して読み込んでも変わらない
     const again = parseProject(serializeProject(project!.state)).project!
     expect(again).toEqual({ state: project!.state, invalid: [], missing: [] })
+  })
+
+  it('手入力の降雨強度式を保存し、ない場合は知らせずに補う', () => {
+    const customRainfall = { regionKey: 'chiba/katsuura', source: '県の回答', rows: [{ returnPeriodYears: 80, a: 500, n: 0.5, b: -0.2 }] }
+    const saved = edited((f) => {
+      f.input.basic = { ...f.input.basic, customRainfall, returnPeriodYears: 80 }
+      f.input.generalInput.extraPeriods = []
+    }).project!
+    expect(saved.invalid).toEqual([])
+    expect(saved.state.basic).toMatchObject({ customRainfall, returnPeriodYears: 80 })
+    const old = edited((f) => { delete f.input.basic.customRainfall }).project!
+    expect(old).toMatchObject({ invalid: [], missing: [] })
+    expect(old.state.basic.customRainfall.rows).toEqual([])
   })
 
   it('ファイル名に使えない文字を置き換える', () => {

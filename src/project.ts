@@ -8,7 +8,8 @@ import { MAX_UPPER_ORIFICES, ORIFICE_SHAPE_LABELS, newUpperOrifice } from './cal
 import { defaultOutletInput } from './calc/outlet'
 import { MAX_STAGES, newStage } from './calc/stages'
 import { FACILITY_TYPES, newFacility, type Facility } from './calc/infiltration'
-import { DAM_TYPE_LABELS, FOREST_STANDARDS, PERMEABILITY_LABELS } from './standards/forest'
+import { availablePeriods, defaultCustomRainfall, MAX_CUSTOM_ROWS, newCustomRow, planPeriods } from './standards/customRainfall'
+import { DAM_TYPE_LABELS, PERMEABILITY_LABELS } from './standards/forest'
 import { GENERAL_STANDARDS } from './standards/general'
 import { prefectureStandards } from './standards/ibaraki'
 import { INVERT_SIDE_LABELS, defaultWorksInput } from './drawings/works'
@@ -27,6 +28,7 @@ export const defaultState = (): AppState => ({
     projectName: '',
     prefecture: 'ibaraki',
     rainfallRegion: 'mito',
+    customRainfall: defaultCustomRainfall(),
     basinAreaHa: 0,
     returnPeriodYears: GENERAL_STANDARDS.ibaraki.standardReturnPeriod,
     allowableDischargeM3s: 0,
@@ -85,6 +87,7 @@ const CHOICES: Record<string, readonly string[]> = {
 
 // 行数の決まっていない表。1行の初期値と行数の上限
 const LISTS: Record<string, { row: () => object; max: number }> = {
+  'basic.customRainfall.rows': { row: newCustomRow, max: MAX_CUSTOM_ROWS },
   'generalInput.upperOrifices': { row: newUpperOrifice, max: MAX_UPPER_ORIFICES },
   'forestInput.floodPoints': { row: newFloodPoint, max: MAX_FLOOD_POINTS },
   'structureInput.stages': { row: newStage, max: MAX_STAGES },
@@ -99,6 +102,7 @@ const EXTRA_PERIODS = Object.values(prefectureStandards).flatMap((s) => s.availa
 const MAX_NUMBER = 1e7
 const isNumber = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MAX_NUMBER
+const isSigned = (v: unknown) => typeof v === 'number' && isNumber(Math.abs(v))
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
@@ -113,13 +117,14 @@ export type ParseResult = { project: ParsedProject; error: null } | { project: n
 // 初期値と同じ形になるように値を取り込む。形の合わない値は初期値のままとし、その場所を記録する
 function conform(base: unknown, data: unknown, path: string, invalid: string[], missing: string[]): unknown {
   if (data === undefined) {
-    missing.push(path)
+    if (path !== 'basic.customRainfall') missing.push(path)      // ないのは手入力の式を使っていない場合
     return base
   }
   const reject = () => {
     invalid.push(path)
     return base
   }
+  if (path === 'basic.customRainfall.rows[].b') return isSigned(data) ? data : reject()
   if (typeof base === 'number') return isNumber(data) ? data : reject()
   if (typeof base === 'boolean') return typeof data === 'boolean' ? data : reject()
   if (typeof base === 'string') {
@@ -146,7 +151,7 @@ function conform(base: unknown, data: unknown, path: string, invalid: string[], 
     if (data.length > MAX_EXTRA_PERIODS) invalid.push(path)
     return data.slice(0, MAX_EXTRA_PERIODS).flatMap((d): PeriodAllowable[] => {
       // 確率年は初期値で補えないため、読めなければその行を除く
-      if (!isObject(d) || !EXTRA_PERIODS.includes(d.returnPeriodYears as number)) {
+      if (!isObject(d) || !Number.isInteger(d.returnPeriodYears)) {
         invalid.push(path)
         return []
       }
@@ -205,10 +210,15 @@ export function parseProject(text: string): ParseResult {
     basic.basis = 'forest'
     invalid.push('basic.basis')
   }
-  const periods = basic.basis === 'forest' ? FOREST_STANDARDS[basic.prefecture].rules.returnPeriods : standard.availableReturnPeriods
+  const periods = planPeriods(basic)
   if (!periods.includes(basic.returnPeriodYears)) {
     basic.returnPeriodYears = basic.basis === 'forest' ? 30 : GENERAL_STANDARDS[basic.prefecture].standardReturnPeriod
     invalid.push('basic.returnPeriodYears')
+  }
+  const extraPeriods = state.generalInput.extraPeriods.filter((x) => [...EXTRA_PERIODS, ...availablePeriods(basic)].includes(x.returnPeriodYears))
+  if (extraPeriods.length < state.generalInput.extraPeriods.length) {
+    state.generalInput.extraPeriods = extraPeriods
+    invalid.push('generalInput.extraPeriods')
   }
   const { sedimentOption } = state.generalInput
   if (sedimentOption !== '' && !GENERAL_STANDARDS[basic.prefecture]?.sediment.some((s) => s.id === sedimentOption)) {
