@@ -8,7 +8,7 @@ import { MAX_UPPER_ORIFICES, ORIFICE_SHAPE_LABELS, newUpperOrifice } from './cal
 import { defaultOutletInput } from './calc/outlet'
 import { MAX_STAGES, newStage } from './calc/stages'
 import { FACILITY_TYPES, newFacility, type Facility } from './calc/infiltration'
-import { DAM_TYPE_LABELS, FOREST_RETURN_PERIODS, PERMEABILITY_LABELS } from './standards/forest'
+import { DAM_TYPE_LABELS, FOREST_STANDARDS, PERMEABILITY_LABELS } from './standards/forest'
 import { GENERAL_STANDARDS } from './standards/general'
 import { prefectureStandards } from './standards/ibaraki'
 import { INVERT_SIDE_LABELS, defaultWorksInput } from './drawings/works'
@@ -201,13 +201,17 @@ export function parseProject(text: string): ParseResult {
     basic.rainfallRegion = Object.keys(standard.rainfall.regions)[0]
     invalid.push('basic.rainfallRegion')
   }
-  const periods = basic.basis === 'forest' ? FOREST_RETURN_PERIODS : standard.availableReturnPeriods
+  if (standard.forestOnly && basic.basis !== 'forest') {
+    basic.basis = 'forest'
+    invalid.push('basic.basis')
+  }
+  const periods = basic.basis === 'forest' ? FOREST_STANDARDS[basic.prefecture].rules.returnPeriods : standard.availableReturnPeriods
   if (!periods.includes(basic.returnPeriodYears)) {
     basic.returnPeriodYears = basic.basis === 'forest' ? 30 : GENERAL_STANDARDS[basic.prefecture].standardReturnPeriod
     invalid.push('basic.returnPeriodYears')
   }
   const { sedimentOption } = state.generalInput
-  if (sedimentOption !== '' && !GENERAL_STANDARDS[basic.prefecture].sediment.some((s) => s.id === sedimentOption)) {
+  if (sedimentOption !== '' && !GENERAL_STANDARDS[basic.prefecture]?.sediment.some((s) => s.id === sedimentOption)) {
     state.generalInput.sedimentOption = ''
     invalid.push('generalInput.sedimentOption')
   }

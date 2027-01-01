@@ -5,6 +5,8 @@
 //   間の確率年（detailed）は、茨城県「調整池等設計の手引き」（平成10年10月改正）表-1（水戸）・表-2（館野）
 //   （館野 1/50 の a は、同表の数値および つくば市「開発許可の技術基準」と整合する 1726 を採用）
 // - 千葉県「宅地開発等に伴う雨水排水・貯留浸透計画策定の手引」（平成18年9月）資料-1
+// - 栃木県「林地開発許可申請の手引」（令和8年10月）第3章 別表 降雨強度式一覧表（10年・30年・100年）
+//   確率年ごとに市町の区分が違うため、3つの表のどれでも同じ行に入る範囲を1地域とする
 
 // r = a / (t^n + b) [mm/hr]、t: 降雨継続時間（分）
 export interface RainfallCoefficients { a: number; b: number; n: number }
@@ -12,6 +14,7 @@ export interface RainfallCoefficients { a: number; b: number; n: number }
 export interface RainfallRegion {
   name: string
   coefficients: Record<number, RainfallCoefficients> // 確率年 → 係数
+  notes?: string[]                                   // 県の資料の表について知らせる事項
   detailed?: Record<number, RainfallCoefficients>    // 茨城県の第10条の計算で使う、間の確率年を含む式
 }
 
@@ -107,6 +110,52 @@ export const CHIBA_RAINFALL: RainfallStandard = {
         5: c(1064, N23, 5.5), 10: c(1303, N23, 6.6), 30: c(3066, N34, 18.9),
         50: c(3498, N34, 20.9), 100: c(4151, N34, 23.7), 200: c(6848, N45, 39.8),
       },
+    },
+  },
+}
+
+const NIKKO_NOTE = ['手引の100年の表は、旧日光と旧今市を南西部と北東部に分けているが、境界を示していない。どちらに入るかを県に確認すること。']
+
+export const TOCHIGI_RAINFALL: RainfallStandard = {
+  source: '栃木県 林地開発許可申請の手引（令和8年10月）第3章 別表',
+  regions: {
+    utsunomiya: { name: '宇都宮市（旧宇都宮市）', coefficients: { 10: c(6702, 1, 34), 30: c(7880, 1, 34), 100: c(13225, 1, 55) } },
+    kamikawachi: { name: '宇都宮市（旧上河内町）', coefficients: { 10: c(6702, 1, 34), 30: c(7880, 1, 34), 100: c(11050, 1, 25) },
+      notes: ['手引の100年の表では、旧上河内が 13225/(t+55) と 11050/(t+25) の両方に載っている。ここでは雨量が大きい 11050/(t+25) を用いた。県に確認すること。'],
+    },
+    kawachi: { name: '宇都宮市（旧河内町）', coefficients: { 10: c(6650, 1, 35), 30: c(7600, 1, 35) },
+      notes: ['手引の100年の表に旧河内が載っていない。コンクリートダムとフィルダムの余水吐は計算できないため、式を県に確認すること。'],
+    },
+    ashikaga: { name: '足利市', coefficients: { 10: c(7500, 1, 40), 30: c(8280, 1, 32), 100: c(8800, 1, 20) } },
+    sano: { name: '佐野市（旧佐野市）', coefficients: { 10: c(7125, 1, 35), 30: c(7820, 1, 32), 100: c(8800, 1, 20) } },
+    kuzu_tanuma: { name: '佐野市（旧葛生町、旧田沼町）', coefficients: { 10: c(7500, 1, 40), 30: c(7820, 1, 32), 100: c(16500, 1, 50) } },
+    tochigi: { name: '栃木市（旧栃木市、旧大平町、旧岩舟町）', coefficients: { 10: c(6300, 1, 30), 30: c(7820, 1, 32), 100: c(8800, 1, 20) } },
+    tsuga: { name: '栃木市（旧都賀町）', coefficients: { 10: c(7500, 1, 40), 30: c(7820, 1, 32), 100: c(8800, 1, 20) } },
+    fujioka: { name: '栃木市（旧藤岡町）', coefficients: { 10: c(7125, 1, 35), 30: c(7480, 1, 28), 100: c(8800, 1, 20) } },
+    nishikata: { name: '栃木市（旧西方町）', coefficients: { 10: c(6650, 1, 35), 30: c(7600, 1, 35), 100: c(13225, 1, 55) } },
+    kanuma: { name: '鹿沼市（旧鹿沼市。草久を除く）', coefficients: { 10: c(6650, 1, 35), 30: c(7600, 1, 35), 100: c(13225, 1, 55) } },
+    kusagyu_awano: { name: '鹿沼市（草久、旧粟野町）', coefficients: { 10: c(6650, 1, 35), 30: c(7600, 1, 35), 100: c(16500, 1, 50) } },
+    imaichi_sw: { name: '日光市（旧今市市の南西部）', coefficients: { 10: c(6000, 1, 40), 30: c(7000, 1, 40), 100: c(16500, 1, 50) }, notes: NIKKO_NOTE },
+    imaichi_ne: { name: '日光市（旧今市市の北東部）', coefficients: { 10: c(6000, 1, 40), 30: c(7000, 1, 40), 100: c(14800, 1, 75) }, notes: NIKKO_NOTE },
+    nikko_sw: { name: '日光市（旧日光市の南西部）', coefficients: { 10: c(5500, 1, 40), 30: c(6500, 1, 40), 100: c(16500, 1, 50) }, notes: NIKKO_NOTE },
+    nikko_ne: { name: '日光市（旧日光市の北東部）', coefficients: { 10: c(5500, 1, 40), 30: c(6500, 1, 40), 100: c(14800, 1, 75) }, notes: NIKKO_NOTE },
+    ashio: { name: '日光市（旧足尾町）', coefficients: { 10: c(6300, 1, 43), 30: c(6650, 1, 35), 100: c(16500, 1, 50) } },
+    fujihara_kuriyama: { name: '日光市（旧藤原町、旧栗山村）', coefficients: { 10: c(5500, 1, 40), 30: c(6500, 1, 40), 100: c(14800, 1, 75) } },
+    oyama: { name: '小山市', coefficients: { 10: c(6300, 1, 30), 30: c(7820, 1, 32), 100: c(8800, 1, 20) } },
+    nogi: { name: '野木町', coefficients: { 10: c(6300, 1, 30), 30: c(7480, 1, 28), 100: c(8800, 1, 20) } },
+    shimotsuke: { name: '下野市、上三川町、壬生町', coefficients: { 10: c(6300, 1, 30), 30: c(7820, 1, 32), 100: c(13225, 1, 55) } },
+    moka: { name: '真岡市、益子町', coefficients: { 10: c(6300, 1, 30), 30: c(7820, 1, 32), 100: c(9500, 1, 35) } },
+    haga: { name: '芳賀町、茂木町、市貝町、高根沢町', coefficients: { 10: c(6300, 1, 30), 30: c(7600, 1, 35), 100: c(9500, 1, 35) } },
+    nasukarasuyama: { name: '那須烏山市', coefficients: { 10: c(6300, 1, 30), 30: c(8000, 1, 40), 100: c(9500, 1, 35) } },
+    ujiie: { name: 'さくら市（旧氏家町）', coefficients: { 10: c(6175, 1, 35), 30: c(7600, 1, 35), 100: c(11050, 1, 25) } },
+    kitsuregawa_ogawa: { name: 'さくら市（旧喜連川町）、那珂川町（旧小川町）', coefficients: { 10: c(6175, 1, 35), 30: c(8000, 1, 40), 100: c(11050, 1, 25) } },
+    bato: { name: '那珂川町（旧馬頭町）', coefficients: { 10: c(5850, 1, 30), 30: c(8000, 1, 40), 100: c(9500, 1, 35) } },
+    otawara: { name: '大田原市、那須塩原市（旧西那須野町）', coefficients: { 10: c(5400, 1, 30), 30: c(7500, 1, 40), 100: c(11050, 1, 25) } },
+    kuroiso_nasu: { name: '那須塩原市（旧黒磯市）、那須町', coefficients: { 10: c(4950, 1, 30), 30: c(7500, 1, 40), 100: c(11050, 1, 25) } },
+    shiobara: { name: '那須塩原市（旧塩原町）', coefficients: { 10: c(5225, 1, 35), 30: c(6500, 1, 40), 100: c(9975, 1, 35) } },
+    yaita: { name: '矢板市', coefficients: { 10: c(5700, 1, 35), 30: c(7500, 1, 40), 100: c(11050, 1, 25) } },
+    shioya: { name: '塩谷町', coefficients: { 10: c(5700, 1, 35), 30: c(7500, 1, 40) },
+      notes: ['手引の100年の表に塩谷町が載っていない。コンクリートダムとフィルダムの余水吐は計算できないため、式を県に確認すること。'],
     },
   },
 }

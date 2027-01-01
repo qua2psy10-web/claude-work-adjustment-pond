@@ -21,6 +21,7 @@ const TABLE: Record<string, Record<string, Record<number, number[]>>> = {
 
 describe('降雨強度式の係数が公表表の数値と一致する', () => {
   for (const [pref, std] of Object.entries(prefectureStandards)) {
+    if (pref === 'tochigi') continue      // 数値の表が公表されていない。式そのものを tochigi.test.ts で照合する
     for (const [region, { coefficients }] of Object.entries(std.rainfall.regions)) {
       it(`${pref}/${region}`, () => {
         for (const [year, coeff] of Object.entries(coefficients)) {

@@ -13,6 +13,7 @@ import { ExactDischargeForm } from './components/forms/ExactDischargeForm'
 import { ChibaFormsForm } from './components/forms/ChibaFormsForm'
 import { ReportPreview } from './components/report/ReportPreview'
 import { prefectureStandards } from './standards/ibaraki'
+import { FOREST_STANDARDS } from './standards/forest'
 import { GENERAL_STANDARDS } from './standards/general'
 import { calcGeneral, checkGeneral, checkGeneralRelease, type GeneralDesign } from './calc/general'
 import { calcForest, checkForestRelease, type ForestDesign } from './calc/forest'
@@ -108,7 +109,7 @@ export default function App() {
   const isForest = state.basic.basis === 'forest'
   const { forest, forestErrors } = useMemo<{ forest: ForestDesign | null; forestErrors: string[] }>(() => {
     if (state.basic.basis !== 'forest') return { forest: null, forestErrors: [] }
-    const { result, errors } = calcForest(state.forestInput, rainfall, state.basic.returnPeriodYears)
+    const { result, errors } = calcForest(state.forestInput, rainfall, state.basic.returnPeriodYears, FOREST_STANDARDS[state.basic.prefecture].rules)
     return { forest: result && { input: state.forestInput, result }, forestErrors: errors }
   }, [state.basic, state.forestInput, rainfall])
 
@@ -156,11 +157,12 @@ export default function App() {
     }
   }, [state, forest, general])
 
-  const changeBasic = (basic: BasicConditions) => setState((s) => {
+  const changeBasic = (changed: BasicConditions) => setState((s) => {
+    const basic: BasicConditions = prefectureStandards[changed.prefecture].forestOnly ? { ...changed, basis: 'forest' } : changed
     const next = { ...s, basic }
     const prefectureChanged = basic.prefecture !== s.basic.prefecture
     if (basic.basis === 'forest') {
-      if (s.basic.basis !== 'forest') next.basic = { ...basic, returnPeriodYears: 30 }
+      if (s.basic.basis !== 'forest' || !FOREST_STANDARDS[basic.prefecture].rules.returnPeriods.includes(basic.returnPeriodYears)) next.basic = { ...basic, returnPeriodYears: 30 }
     } else if (prefectureChanged || s.basic.basis === 'forest') {
       next.basic = { ...basic, returnPeriodYears: GENERAL_STANDARDS[basic.prefecture].standardReturnPeriod }
     }

@@ -8,6 +8,7 @@ import { releaseCondition, type ReleaseCondition } from './releaseCheck'
 // 出典
 // - 千葉県「林地開発許可審査基準」第2章 第3 及び（参考2）
 // - 茨城県「林地開発許可申請の手引き」（令和5年4月）3 解説 1(1)
+// - 栃木県「林地開発許可申請の手引」（令和8年10月）第7章 1
 // - 林野庁「洪水調節池等の設置に係る計画例」1～4
 
 export const MAX_FLOOD_POINTS = 3

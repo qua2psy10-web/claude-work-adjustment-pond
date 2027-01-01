@@ -13,7 +13,7 @@ const f1 = (n: number) => n.toFixed(1)
 const PHASES: ForestPhase[] = ['before', 'during', 'after']
 
 // 2.1 流出係数・許容放流量
-export function ForestBasinPage({ forest, notes, pageNo }: { forest: ForestDesign; notes: string[]; pageNo: number }) {
+export function ForestBasinPage({ forest, notes, byArea, pageNo }: { forest: ForestDesign; notes: string[]; byArea: boolean; pageNo: number }) {
   const { input, result: r } = forest
   const head = ['地表状態', '開発前 A\n(ha)', '開発前 f', '開発中 A\n(ha)', '開発中 f', '開発後 A\n(ha)', '開発後 f']
   const rows = COVERS.filter((k) => PHASES.some((p) => input.areas[p][k] > 0)).map((k) => [
@@ -61,9 +61,9 @@ export function ForestBasinPage({ forest, notes, pageNo }: { forest: ForestDesig
       <View style={styles.calcBlock}>
         {r.downstreamAllowableM3s !== null && (
           <>
-            <Text style={styles.calcLine}>下流地点の流下能力による放流量　q = Qj × ( a × f0 ) / ( Aj × F0j )</Text>
+            <Text style={styles.calcLine}>下流地点の流下能力による放流量　{byArea ? "Qpc = Qc × A / A'" : 'q = Qj × ( a × f0 ) / ( Aj × F0j )'}</Text>
             <Text style={styles.calcLine}>
-              = {f3(input.downstreamCapacityM3s)} × ( {f3(r.basinAreaHa)} × {f3(r.runoff.before)} ) / ( {f3(input.downstreamAreaHa)} × {f3(input.downstreamRunoffC)} ) = {f3(r.downstreamAllowableM3s)} (m³/s)
+              = {f3(input.downstreamCapacityM3s)} × {byArea ? `${f3(r.basinAreaHa)} / ${f3(input.downstreamAreaHa)}` : `( ${f3(r.basinAreaHa)} × ${f3(r.runoff.before)} ) / ( ${f3(input.downstreamAreaHa)} × ${f3(input.downstreamRunoffC)} )`} = {f3(r.downstreamAllowableM3s)} (m³/s)
             </Text>
           </>
         )}
@@ -201,7 +201,7 @@ export function ForestSpillwaySection({ forest, freeboardM }: { forest: ForestDe
         {r.spillway ? (
           <>
             <Text style={styles.calcLine}>
-              設計流量 Qs = {r.spillway.factor} × 1/360 × {f3(r.designRunoff)} × {f3(r.spillway.intensityMmhr)} × {f3(r.basinAreaHa)} = {f3(r.spillway.dischargeM3s)} (m³/s)　（200年確率）
+              設計流量 Qs = {r.spillway.factor} × 1/360 × {f3(r.designRunoff)} × {f3(r.spillway.intensityMmhr)} × {f3(r.basinAreaHa)} = {f3(r.spillway.dischargeM3s)} (m³/s)　（{r.spillway.returnPeriod}年確率）
             </Text>
             <Text style={styles.calcLine}>
               越流水深 Hs = ( Qs / ( 1.6 × {f2(input.spillwayWidthM)} ) )^(2/3) = {f3(r.spillway.headM)} (m)
@@ -209,7 +209,7 @@ export function ForestSpillwaySection({ forest, freeboardM }: { forest: ForestDe
             <Text style={styles.calcLine}>必要余裕高 = Hs + 0.6 = {f3(r.requiredFreeboardM)} (m)</Text>
           </>
         ) : (
-          <Text style={styles.calcLine}>掘込式のため余水吐は計上しない（溢水しても破堤のおそれがない場合）。必要余裕高 = {f2(r.requiredFreeboardM)} (m)</Text>
+          <Text style={styles.calcLine}>{r.excavatedNote}必要余裕高 = {f2(r.requiredFreeboardM)} (m)</Text>
         )}
       </View>
       <View style={styles.table}>

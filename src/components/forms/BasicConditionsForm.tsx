@@ -1,7 +1,8 @@
 import { NumberInput } from '../NumberInput'
 import type { BasicConditions, DesignBasis } from '../../types'
-import { FOREST_RETURN_PERIODS } from '../../standards/forest'
+import { FOREST_STANDARDS } from '../../standards/forest'
 import { GENERAL_STANDARDS } from '../../standards/general'
+import { prefectureStandards } from '../../standards/ibaraki'
 import type { PrefectureStandard } from '../../standards/index'
 
 interface Props {
@@ -17,8 +18,8 @@ export function BasicConditionsForm({ value, standard, plan1AllowableM3s, isArti
     onChange({ ...value, [key]: v })
 
   const isForest = value.basis === 'forest'
-  const standardReturnPeriod = GENERAL_STANDARDS[value.prefecture].standardReturnPeriod
-  const returnPeriods = isForest ? FOREST_RETURN_PERIODS : standard.availableReturnPeriods
+  const standardReturnPeriod = GENERAL_STANDARDS[value.prefecture]?.standardReturnPeriod
+  const returnPeriods = isForest ? FOREST_STANDARDS[value.prefecture].rules.returnPeriods : standard.availableReturnPeriods
 
   return (
     <div className="space-y-6">
@@ -42,9 +43,10 @@ export function BasicConditionsForm({ value, standard, plan1AllowableM3s, isArti
             onChange={(e) => set('basis', e.target.value as DesignBasis)}
             className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
           >
-            <option value="general">{GENERAL_STANDARDS[value.prefecture].basisLabel}</option>
+            <option value="general" disabled={!!standard.forestOnly}>{GENERAL_STANDARDS[value.prefecture]?.basisLabel ?? '防災調整池（対応していません）'}</option>
             <option value="forest">林地開発許可（森林法）</option>
           </select>
+          {standard.forestOnly && <p className="text-xs text-amber-800 bg-amber-50 rounded p-2 mt-1">{standard.forestOnly}</p>}
         </div>
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">都道府県</label>
@@ -53,8 +55,7 @@ export function BasicConditionsForm({ value, standard, plan1AllowableM3s, isArti
             onChange={(e) => set('prefecture', e.target.value)}
             className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
           >
-            <option value="ibaraki">茨城県</option>
-            <option value="chiba">千葉県</option>
+            {Object.entries(prefectureStandards).map(([k, p]) => <option key={k} value={k}>{p.name}</option>)}
           </select>
         </div>
         <div>
@@ -85,6 +86,9 @@ export function BasicConditionsForm({ value, standard, plan1AllowableM3s, isArti
             ))}
           </select>
           <p className="text-xs text-gray-500 mt-1">出典: {standard.rainfall.source}</p>
+          {standard.rainfall.regions[value.rainfallRegion]?.notes?.map((n) => (
+            <p key={n} className="text-xs text-amber-800 bg-amber-50 rounded p-2 mt-1">{n}</p>
+          ))}
         </div>
         {!isForest && plan1AllowableM3s !== undefined && (
           <div className="text-sm">

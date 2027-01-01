@@ -1,6 +1,7 @@
 import type { PrefectureStandard } from './index'
 import { IBARAKI_RAINFALL } from './rainfall'
 import { chibaStandard } from './chiba'
+import { tochigiStandard } from './tochigi'
 
 export const ibarakiStandard: PrefectureStandard = {
   name: '茨城県',
@@ -11,4 +12,5 @@ export const ibarakiStandard: PrefectureStandard = {
 export const prefectureStandards: Record<string, PrefectureStandard> = {
   ibaraki: ibarakiStandard,
   chiba:   chibaStandard,
+  tochigi: tochigiStandard,
 }

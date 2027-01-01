@@ -8,8 +8,8 @@ import { calcSpillway, type SpillwayResult } from './spillway'
 import { calcFloodPoints, floodConditions, isSelected, type FloodPointInput, type FloodResult } from './forestFlood'
 import { checkRelease, withReleaseCheck, type ReleaseCondition } from './releaseCheck'
 import {
-  COVERS, FOREST_RUNOFF, SPILLWAY_RETURN_PERIOD,
-  type DamType, type ForestCover, type Permeability,
+  COMMON_FOREST_RULES, COVERS, FOREST_RUNOFF,
+  type DamType, type ForestCover, type ForestRules, type Permeability,
 } from '../standards/forest'
 
 export type ForestPhase = 'before' | 'during' | 'after'
@@ -53,6 +53,7 @@ export interface ForestResult {
   requiredStorageM3: number       // 洪水調節容量 + 堆砂量
   spillway: SpillwayResult | null
   requiredFreeboardM: number
+  excavatedNote: string
   planCondition: ReleaseCondition // 計画確率年の判定条件
   flood: FloodResult | null       // 水害の防止。地点の入力がなければ null
   warnings: string[]
@@ -90,6 +91,7 @@ const PHASE_LABELS: Record<ForestPhase, string> = { before: '開発前', during:
 
 export function calcForest(
   input: ForestInput, rainfall: Record<number, RainfallCoefficients> | undefined, returnPeriod: number,
+  rules: ForestRules = COMMON_FOREST_RULES,
 ): { result: ForestResult | null; errors: string[] } {
   const errors: string[] = []
   const coeff = rainfall?.[returnPeriod]
@@ -112,13 +114,17 @@ export function calcForest(
   }
   const tc = forestUnitTime(area)
   if (tc === null) errors.push('流域面積が 500 ha を超えるため、基準の単位時間表を適用できません。')
-  const downstream = [input.downstreamCapacityM3s, input.downstreamAreaHa, input.downstreamRunoffC]
+  const byArea = rules.downstreamByArea
+  const downstream = [input.downstreamCapacityM3s, input.downstreamAreaHa, ...(byArea ? [] : [input.downstreamRunoffC])]
   const hasDownstream = downstream.every((v) => v > 0)
   if (!hasDownstream && downstream.some((v) => v > 0)) {
-    errors.push('下流地点の流下能力・集水面積・流出係数は3項目とも入力してください。')
+    errors.push(byArea ? '下流地点の流下能力と集水面積は両方とも入力してください。' : '下流地点の流下能力・集水面積・流出係数は3項目とも入力してください。')
   }
   if (input.damType !== 'excavated' && input.spillwayWidthM <= 0) {
     errors.push('余水吐の越流幅を入力してください。')
+  }
+  if (input.damType !== 'excavated' && !rainfall[rules.spillwayReturnPeriod]) {
+    errors.push(`選んだ地域は、県の資料に 1/${rules.spillwayReturnPeriod} 年の降雨強度式がないため、余水吐を計算できません。`)
   }
   if (errors.length > 0 || tc === null) return { result: null, errors }
 
@@ -136,7 +142,7 @@ export function calcForest(
 
   // 許容放流量: 開発前ピーク流量、下流流下能力の按分値、協議値、水害の防止の地点による値の最小
   const downstreamQ = hasDownstream
-    ? (input.downstreamCapacityM3s * area * runoff.before) / (input.downstreamAreaHa * input.downstreamRunoffC)
+    ? (input.downstreamCapacityM3s * area * (byArea ? 1 : runoff.before)) / (input.downstreamAreaHa * (byArea ? 1 : input.downstreamRunoffC))
     : null
   const candidates = [{ q: peakBefore, basis: '開発前ピーク流量' }]
   if (downstreamQ !== null) candidates.push({ q: downstreamQ, basis: '下流の流下能力' })
@@ -156,16 +162,16 @@ export function calcForest(
   })
   const floodStorage = Math.max(planStorage, ...conditions.slice(1).map((c) => c.storageM3))
 
-  // 余水吐: 200年確率ピーク流量の1.2倍（コンクリートダム）、フィルダムはさらに1.2倍
+  // 余水吐: 200年確率（県により100年確率）ピーク流量の1.2倍（コンクリートダム）、フィルダムはさらに1.2倍
   let spillway: ForestResult['spillway'] = null
   if (input.damType !== 'excavated') {
     spillway = calcSpillway({
-      rainfall, returnPeriod: SPILLWAY_RETURN_PERIOD, concentrationTimeMin: tc, runoff: f, areaHa: area,
+      rainfall, returnPeriod: rules.spillwayReturnPeriod, concentrationTimeMin: tc, runoff: f, areaHa: area,
       factor: input.damType === 'fill' ? 1.44 : 1.2, widthM: input.spillwayWidthM,
     })
   }
 
-  const warnings: string[] = [...flood.warnings]
+  const warnings: string[] = [...flood.warnings, ...rules.advice(input.damType, sedimentArea)]
   if ((needsControl && storage.durationMin >= MAX_DURATION_MIN) || conditions.slice(1).some((c) => c.durationMin >= MAX_DURATION_MIN)) {
     warnings.push(UNCONVERGED_WARNING)
   }
@@ -188,7 +194,8 @@ export function calcForest(
       sedimentAreaHa: sedimentArea, sedimentM3: Math.ceil(sediment - 1e-6),
       requiredStorageM3: floodStorage + Math.ceil(sediment - 1e-6),
       spillway,
-      requiredFreeboardM: spillway ? spillway.headM + 0.6 : 0.3,
+      requiredFreeboardM: spillway ? spillway.headM + 0.6 : rules.excavatedFreeboardM,
+      excavatedNote: rules.excavatedNote,
       planCondition: conditions[0],
       flood: flood.points.length > 0 ? { points: flood.points, conditions } : null,
       warnings,
