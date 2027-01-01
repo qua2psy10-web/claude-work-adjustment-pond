@@ -4,7 +4,7 @@
 
 import type { AppState } from '../types'
 import type { RainfallCoefficients } from '../standards/rainfall'
-import { prefectureStandards } from '../standards/ibaraki'
+import { effectiveRegion } from '../standards/customRainfall'
 import { GENERAL_STANDARDS } from '../standards/general'
 import { calcPeakFlow, calcRainfallIntensity } from './hydrology'
 import { isIrregular, parseElevation, stageRows } from './stages'
@@ -172,7 +172,8 @@ export function buildChibaForms(p: {
   const { exact, spillway, plan1 } = g
   const planForm = plan1 ? '様式-4' : '様式-5'
   const qcBasis = plan1 ? '' : x.qcBasis        // その1では様式-3を省略できる
-  const region = prefectureStandards[basic.prefecture].rainfall.regions[basic.rainfallRegion]
+  const region = effectiveRegion(basic)!
+  const regionName = (years: number) => (region.customYears.includes(years) ? '手入力の式' : region.name)
   const planCoeff = region.coefficients[basic.returnPeriodYears]
   const tc = state.hydrologyInput.concentrationTimeMin
   const qa = basic.allowableDischargeM3s
@@ -340,11 +341,11 @@ export function buildChibaForms(p: {
     meanInfiltration: hasInfiltration && a1 > 0 ? f1(infiltrationM3h / (a1 * 10)) : NA,
     gravelStorage: gravel ? f0(Math.floor(gravel.capacityM3 + 1e-6)) : NA,
     onsiteStorage: onsite ? f0(onsite.storageM3) : NA,
-    years: `1 / ${basic.returnPeriodYears}`, formula: `r = ${rainfallFormula(planCoeff)}　（ ${region.name} ）`,
+    years: `1 / ${basic.returnPeriodYears}`, formula: `r = ${rainfallFormula(planCoeff)}　（ ${regionName(basic.returnPeriodYears)} ）`,
     f: f3(g.runoff), tc: f1(tc), qc: adopted === null ? '' : f3(adopted), allowable: some(qa, f3), required: f0(g.floodStorageM3),
     orifice: orifices.map((o) => o.size).join('\n') || NA, orificeSill: orifices.length > 0 ? orificeSills : NA,
     spillR: spillway ? f1(spillway.intensityMmhr) : NA,
-    spillFormula: spillway && spillCoeff ? `r = ${rainfallFormula(spillCoeff)}（${region.name}）` : '',
+    spillFormula: spillway && spillCoeff ? `r = ${rainfallFormula(spillCoeff)}（${regionName(spillway.returnPeriod)}）` : '',
     spillQ: spillway ? f2(spillway.dischargeM3s) : NA,
     spillType: !spillway ? NA : shaft ? '立坑型' : '越流堤型',
     weirSize: spillway && !shaft ? `H=${f2(headM)}  L=${f2(input.spillwayWidthM)}` : NA,
@@ -457,14 +458,14 @@ export function buildChibaForms(p: {
     const at = (h: number) => (ground === null ? '' : f2(ground + h))
     const whenBank = (s: string) => (bank ? s : x.onsiteType === '' ? '' : NA)
     form7 = {
-      area: f3(onsite.areaHa), years: `1 / ${basic.returnPeriodYears}`, formula: `r = ${rainfallFormula(planCoeff)}　（ ${region.name} ）`,
+      area: f3(onsite.areaHa), years: `1 / ${basic.returnPeriodYears}`, formula: `r = ${rainfallFormula(planCoeff)}　（ ${regionName(basic.returnPeriodYears)} ）`,
       f: f3(onsite.runoff), tc: f1(tc), storageArea: f0(onsite.storageAreaM2), maxDepth: f2(onsite.maxDepthM), capacity: f0(Math.floor(onsite.capacityM3 + 1e-6)),
       qc: f3(onsite.allowableM3s / onsite.areaHa), allowable: f3(onsite.allowableM3s),
       treated: zone ? f3(zone.treatedHa) : NA, treatedRate: zone ? f1((zone.treatedHa / onsite.areaHa) * 100) : NA,
       intensity: zone ? f1(zone.intensityMmhr) : NA, gravelStorage: NA,
       storage: f0(onsite.storageM3), depth: f3(onsite.depthM),
       orifice: `${f3(onsite.orifice.widthM)}×${f3(onsite.orifice.heightM)}`, orificeSill: at(-onsite.gutterDepthM),
-      spillR: whenBank(f1(r100)), spillFormula: bank ? `r = ${rainfallFormula(coeff100)}（${region.name}）` : '',
+      spillR: whenBank(f1(r100)), spillFormula: bank ? `r = ${rainfallFormula(coeff100)}（${regionName(100)}）` : '',
       spillQ: whenBank(f3(q100)), spillSize: whenBank(`H=0.1  L=${f2(q100 / (ONSITE_WEIR_COEFF * Math.pow(0.1, 1.5)))}`),
       spillSill: whenBank(at(onsite.maxDepthM)),
     }

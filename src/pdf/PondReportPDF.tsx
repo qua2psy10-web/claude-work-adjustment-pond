@@ -9,6 +9,7 @@ import type { OutletResult } from '../calc/outlet'
 import { OutletSection } from './OutletSection'
 import { prefectureStandards } from '../standards/ibaraki'
 import { calcRainfallIntensity, calcPeakFlow, storageAt } from '../calc/hydrology'
+import { effectiveRegion, formulaText } from '../standards/customRainfall'
 import { DAM_TYPE_LABELS, FOREST_STANDARDS } from '../standards/forest'
 import { GENERAL_STANDARDS } from '../standards/general'
 import { CHECK_LABELS, type GeneralDesign } from '../calc/general'
@@ -154,6 +155,7 @@ export function ItemHeader() {
 const f1 = (n: number) => n.toFixed(1)
 const f2 = (n: number) => n.toFixed(2)
 const f3 = (n: number) => n.toFixed(3)
+const signOf = (n: number) => (n < 0 ? '-' : '+')
 const fi = (n: number) => Math.round(n).toLocaleString()
 
 export function PondReportPDF({ state, forest, general, hydrologyResult, structureResult, dischargeResult, outlet, drawings }: Props) {
@@ -169,7 +171,9 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const article10 = gr?.article10 ?? null
   const generalStandard = GENERAL_STANDARDS[basic.prefecture]
   const forestStandard = FOREST_STANDARDS[basic.prefecture]
-  const region = standard?.rainfall.regions[basic.rainfallRegion]
+  const region = effectiveRegion(basic)
+  const customSource = basic.customRainfall.source.trim() || '出典は未入力'
+  const isCustom = region?.customYears.includes(basic.returnPeriodYears) ?? false
   const coeff = region?.coefficients[basic.returnPeriodYears]
   const runoffC = fr?.designRunoff ?? gr?.runoff ?? 0
   const basisTitle = isForest ? '林地開発許可（森林法）' : generalStandard.basisLabel
@@ -328,6 +332,9 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           {general && generalStandard.exactMethod && <KVRow label="洪水調節容量の計算方法" value={exact ? '厳密計算法（後方集中型降雨・貯留追跡計算）' : plan1 ? '雨水排水計画その１（地域別の1ha当たりの容量）' : '簡便式'} />}
           {general && generalStandard.article10 && <KVRow label="洪水調節容量の計算方法" value={article10 ? '技術基準 第10条（2段階の調節・貯留追跡計算）' : '技術基準 第11条（簡便式）'} />}
           <KVRow label="降雨強度式の地域" value={region?.name ?? '－'} />
+          {region?.customYears.map((y) => (
+            <KVRow key={y} label={`手入力の降雨強度式 1/${y}年`} value={`r = ${formulaText(region.coefficients[y])}　（${customSource}）`} />
+          ))}
           <KVRow label="流出係数 f" value={f3(runoffC)} />
           <KVRow label="許容放流量 Qa (m³/s)" value={`${f3(basic.allowableDischargeM3s)}${extraPeriods.map((x) => `　　1/${x.returnPeriodYears} 年確率 ${f3(x.allowableM3s)}`).join('')}`} />
           <KVRow label="洪水到達時間 tc (min)" value={f1(hydrologyInput.concentrationTimeMin)} last />
@@ -355,7 +362,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <Text style={styles.sectionTitle}>{sec(1)} 必要調節容量</Text>
 
         <View style={styles.table}>
-          <KVRow label="降雨強度式名称" value={region ? `${region.name}（${standard.rainfall.source}）` : '－'} />
+          <KVRow label="降雨強度式名称" value={isCustom ? `手入力の式（${customSource}）` : region ? `${region.name}（${standard.rainfall.source}）` : '－'} />
           <KVRow label="確率年（年）" value={String(basic.returnPeriodYears)} />
           <KVRow
             label="計算時使用降雨強度式"
@@ -378,7 +385,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           {hydrologyResult && coeff && (
             <>
               <Text style={styles.calcLine}>
-                r(tc) = {`${coeff.a.toFixed(3)} / (${f1(hydrologyInput.concentrationTimeMin)}^${coeff.n.toFixed(4)} + ${coeff.b.toFixed(4)})`}
+                r(tc) = {`${coeff.a.toFixed(3)} / (${f1(hydrologyInput.concentrationTimeMin)}^${coeff.n.toFixed(4)} ${signOf(coeff.b)} ${Math.abs(coeff.b).toFixed(4)})`}
                 {' '}= {f3(intensityAt(hydrologyInput.concentrationTimeMin))} (mm/hr)
               </Text>
               <Text style={styles.calcLine}>
@@ -797,7 +804,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         inputs={[
           ['適用基準', basisTitle],
           plan1 ? ['地域 / 方法', `${prefectureName} ${region?.name ?? ''} / その１`] : ['地域 / 確率年', `${prefectureName} ${region?.name ?? ''} / 1/${basic.returnPeriodYears}年`],
-          ['降雨強度式', coeff ? `${coeff.a.toFixed(1)} / (t^${coeff.n.toFixed(4)} + ${coeff.b.toFixed(1)})` : '－'],
+          ['降雨強度式', coeff ? `${coeff.a.toFixed(1)} / (t^${coeff.n.toFixed(4)} ${signOf(coeff.b)} ${Math.abs(coeff.b).toFixed(1)})` : '－'],
           ['流域面積 A', `${f3(basic.basinAreaHa)} ha`],
           ['流出率 f', f3(runoffC)],
           ['洪水到達時間', `${f1(hydrologyInput.concentrationTimeMin)} min`],

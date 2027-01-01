@@ -123,8 +123,9 @@ export function calcForest(
   if (input.damType !== 'excavated' && input.spillwayWidthM <= 0) {
     errors.push('余水吐の越流幅を入力してください。')
   }
-  if (input.damType !== 'excavated' && !rainfall[rules.spillwayReturnPeriod]) {
-    errors.push(`選んだ地域は、県の資料に 1/${rules.spillwayReturnPeriod} 年の降雨強度式がないため、余水吐を計算できません。`)
+  const spillwayYears = input.damType === 'excavated' ? null : rules.spillwayReturnPeriods.find((y) => rainfall[y]) ?? null
+  if (input.damType !== 'excavated' && spillwayYears === null) {
+    errors.push(`選んだ地域は、県の資料に 1/${rules.spillwayReturnPeriods.join('、1/')} 年の降雨強度式がないため、余水吐を計算できません。県に確認した式があれば、「降雨強度式を手入力する」から入力してください。`)
   }
   if (errors.length > 0 || tc === null) return { result: null, errors }
 
@@ -164,14 +165,14 @@ export function calcForest(
 
   // 余水吐: 200年確率（県により100年確率）ピーク流量の1.2倍（コンクリートダム）、フィルダムはさらに1.2倍
   let spillway: ForestResult['spillway'] = null
-  if (input.damType !== 'excavated') {
+  if (spillwayYears !== null) {
     spillway = calcSpillway({
-      rainfall, returnPeriod: rules.spillwayReturnPeriod, concentrationTimeMin: tc, runoff: f, areaHa: area,
+      rainfall, returnPeriod: spillwayYears, concentrationTimeMin: tc, runoff: f, areaHa: area,
       factor: input.damType === 'fill' ? 1.44 : 1.2, widthM: input.spillwayWidthM,
     })
   }
 
-  const warnings: string[] = [...flood.warnings, ...rules.advice(input.damType, sedimentArea)]
+  const warnings: string[] = [...flood.warnings, ...rules.advice(input.damType, sedimentArea, spillwayYears)]
   if ((needsControl && storage.durationMin >= MAX_DURATION_MIN) || conditions.slice(1).some((c) => c.durationMin >= MAX_DURATION_MIN)) {
     warnings.push(UNCONVERGED_WARNING)
   }

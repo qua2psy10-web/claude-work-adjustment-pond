@@ -13,6 +13,7 @@ import { ExactDischargeForm } from './components/forms/ExactDischargeForm'
 import { ChibaFormsForm } from './components/forms/ChibaFormsForm'
 import { ReportPreview } from './components/report/ReportPreview'
 import { prefectureStandards } from './standards/ibaraki'
+import { availablePeriods, customRowError, effectiveRegion, planPeriods } from './standards/customRainfall'
 import { FOREST_STANDARDS } from './standards/forest'
 import { GENERAL_STANDARDS } from './standards/general'
 import { calcGeneral, checkGeneral, checkGeneralRelease, type GeneralDesign } from './calc/general'
@@ -103,8 +104,11 @@ export default function App() {
   }
 
   const standard = prefectureStandards[state.basic.prefecture]
-  const rainfall = standard.rainfall.regions[state.basic.rainfallRegion]?.coefficients
-  const detailedRainfall = standard.rainfall.regions[state.basic.rainfallRegion]?.detailed
+  const { rainfallRegion, customRainfall } = state.basic
+  const region = useMemo(() => effectiveRegion({ prefecture: state.basic.prefecture, rainfallRegion, customRainfall }), [state.basic.prefecture, rainfallRegion, customRainfall])
+  const rainfall = region?.coefficients
+  const detailedRainfall = region?.detailed
+  const periods = availablePeriods(state.basic)
 
   const isForest = state.basic.basis === 'forest'
   const { forest, forestErrors } = useMemo<{ forest: ForestDesign | null; forestErrors: string[] }>(() => {
@@ -162,7 +166,9 @@ export default function App() {
     const next = { ...s, basic }
     const prefectureChanged = basic.prefecture !== s.basic.prefecture
     if (basic.basis === 'forest') {
-      if (s.basic.basis !== 'forest' || !FOREST_STANDARDS[basic.prefecture].rules.returnPeriods.includes(basic.returnPeriodYears)) next.basic = { ...basic, returnPeriodYears: 30 }
+      // 手入力の途中で式が欠けても、選んだ確率年は変えない（計算を止めて知らせる）
+      const placeChanged = prefectureChanged || basic.rainfallRegion !== s.basic.rainfallRegion
+      if (s.basic.basis !== 'forest' || (placeChanged && !planPeriods(basic).includes(basic.returnPeriodYears))) next.basic = { ...basic, returnPeriodYears: 30 }
     } else if (prefectureChanged || s.basic.basis === 'forest') {
       next.basic = { ...basic, returnPeriodYears: GENERAL_STANDARDS[basic.prefecture].standardReturnPeriod }
     }
@@ -253,7 +259,7 @@ export default function App() {
     : !forest || state.structureInput.freeboardM >= forest.result.requiredFreeboardM - 1e-9
 
   const tabs = [
-    { id: 1, label: '① 基本条件', isValid: state.basic.projectName !== '' && design.basic.basinAreaHa > 0 },
+    { id: 1, label: '① 基本条件', isValid: state.basic.projectName !== '' && design.basic.basinAreaHa > 0 && customRainfall.rows.every((_, i, rows) => customRowError(rows, i) === null) },
     { id: 2, label: '② 水文計算', isValid: hydrologyResult !== null },
     { id: 3, label: '③ 構造設計', isValid: structureResult ? structureResult.isCapacityOk && structureOk : null },
     { id: 4, label: '④ 放流設備', isValid: dischargeResult ? dischargeResult.isDischargeOk && outlet?.ok !== false : null },
@@ -291,6 +297,7 @@ export default function App() {
                     value={state.generalInput}
                     prefecture={state.basic.prefecture}
                     returnPeriodYears={state.basic.returnPeriodYears}
+                    availableReturnPeriods={periods}
                     result={general?.result ?? null}
                     errors={generalErrors}
                     onChange={(generalInput) => setState((s) => ({ ...s, generalInput }))}
@@ -301,7 +308,7 @@ export default function App() {
                     value={state.forestInput}
                     prefecture={state.basic.prefecture}
                     returnPeriodYears={state.basic.returnPeriodYears}
-                    availableReturnPeriods={standard.availableReturnPeriods}
+                    availableReturnPeriods={periods}
                     result={forest?.result ?? null}
                     errors={forestErrors}
                     onChange={(forestInput) => setState((s) => ({ ...s, forestInput }))}
@@ -408,7 +415,7 @@ export default function App() {
                 forms={forms}
                 isPlan1={isPlan1}
                 isDam={state.generalInput.pondType !== 'excavated'}
-                returnPeriods={standard.availableReturnPeriods}
+                returnPeriods={periods}
                 onChange={(formsInput) => setState((s) => ({ ...s, formsInput }))}
               />
             )}

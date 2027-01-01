@@ -19,30 +19,30 @@ export interface ForestStandard {
 
 // 県により異なる計算の条件
 export interface ForestRules {
-  returnPeriods: number[]          // 選べる計画確率年
-  spillwayReturnPeriod: number
+  returnPeriods: number[]          // 計画確率年。降雨強度式のあるものだけを選べる
+  spillwayReturnPeriods: number[]  // 余水吐の確率年。降雨強度式のある最初のものを使う
   excavatedFreeboardM: number      // 掘込式の天端高の基準値
   excavatedNote: string            // 掘込式で余水吐を計算しない理由（計算書 4.2）
   downstreamByArea: boolean        // 下流の流下能力を、流出係数を含めず面積の比だけで按分する
-  advice: (damType: DamType, developmentAreaHa: number) => string[]
+  advice: (damType: DamType, developmentAreaHa: number, spillwayYears: number | null) => string[]
 }
 
 // 計画確率年は30年を基本とし、河川等管理者との協議により50年
 export const COMMON_FOREST_RULES: ForestRules = {
-  returnPeriods: [30, 50], spillwayReturnPeriod: 200, excavatedFreeboardM: 0.3,
+  returnPeriods: [30, 50], spillwayReturnPeriods: [200], excavatedFreeboardM: 0.3,
   excavatedNote: '掘込式のため余水吐は計上しない（溢水しても破堤のおそれがない場合）。', downstreamByArea: false, advice: () => [],
 }
 
 // 第7章 4(2)・(3)
 const TOCHIGI_RULES: ForestRules = {
-  returnPeriods: [30],             // 手引に50年の降雨強度式がない
-  spillwayReturnPeriod: 100,       // 手引に200年の降雨強度式がない
+  returnPeriods: [30, 50],         // 手引に50年と200年の降雨強度式がない。手入力した場合だけ使える
+  spillwayReturnPeriods: [200, 100],
   excavatedFreeboardM: 0.6,
   excavatedNote: '掘込式の余水吐は本計算に含めていない（2.1 の留意事項による）。',
   downstreamByArea: true,
-  advice: (damType, ha) => damType === 'excavated'
+  advice: (damType, ha, spillwayYears) => damType === 'excavated'
     ? [`手引は、余水吐を原則として${ha >= 5 ? '横越流型式（開発区域5ha以上）' : '排水塔形式（開発区域5ha未満）'}で設けるとしている。設けないことができるのは、流域貯留施設（浅い掘込式など）を完全掘込式とする場合である。掘込式の余水吐の設計流量は手引に定めがなく、本計算に含めていない。`]
-    : ['余水吐の設計流量は、手引の原則では 200 年確率の洪水流量による。手引に 200 年の降雨強度式がないため、100 年確率で計算した。100 年確率を使えるのは、災害が発生するおそれがないと県が認める場合に限られるため、県と協議すること。'],
+    : spillwayYears === 200 ? [] : ['余水吐の設計流量は、手引の原則では 200 年確率の洪水流量による。手引に 200 年の降雨強度式がないため、100 年確率で計算した。100 年確率を使えるのは、災害が発生するおそれがないと県が認める場合に限られるため、県と協議すること。'],
 }
 
 export const FOREST_STANDARDS: Record<string, ForestStandard> = {
@@ -67,7 +67,7 @@ export const FOREST_STANDARDS: Record<string, ForestStandard> = {
     prefectureName: '栃木県',
     title: '栃木県 林地開発許可申請の手引（令和8年10月）',
     notes: [
-      '協議により 50 年確率とする場合は、手引に 50 年の降雨強度式がないため、本計算では対応していない。',
+      '協議により 50 年確率とする場合は、手引に 50 年の降雨強度式がないため、管理者に確認した式を手入力して計算する。',
       '造成森林と造成緑地の流出係数は「裸地」の値とする（手引 第3章 表3 の注）。',
       '調査地点、許容放流量は、下流の河川等の管理者の同意が必要である。権限移譲市町では、その市町の定めによる。',
     ],

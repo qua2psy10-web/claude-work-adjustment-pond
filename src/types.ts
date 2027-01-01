@@ -1,4 +1,5 @@
 import type { ChibaFormsInput } from './calc/chibaForms'
+import type { CustomRainfall } from './standards/customRainfall'
 import type { ForestInput } from './calc/forest'
 import type { GeneralInput } from './calc/general'
 import type { OutletInput } from './calc/outlet'
@@ -29,6 +30,7 @@ export interface BasicConditions {
   projectName: string
   prefecture: string          // 'ibaraki'
   rainfallRegion: string      // 降雨強度式の地域
+  customRainfall: CustomRainfall  // 手入力の降雨強度式
   basinAreaHa: number         // 流域面積 (ha)。地表区分別面積の合計から設定する
   returnPeriodYears: number   // 確率年 (5/10/30/50/100)
   allowableDischargeM3s: number // 許容放流量 (m³/s)
