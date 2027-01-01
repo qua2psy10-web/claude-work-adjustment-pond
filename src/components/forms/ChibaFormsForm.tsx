@@ -1,11 +1,10 @@
-import { useState, type ReactNode } from 'react'
-import { pdf } from '@react-pdf/renderer'
+import { useState } from 'react'
 import { NumberInput } from '../NumberInput'
 import {
   MAX_LAND_USE, MAX_SECTIONS, MAX_TESTS, formNames, newLandUse, newSection, newTest, type ChibaForms, type ChibaFormsInput,
 } from '../../calc/chibaForms'
 import { ChibaFormsPDF } from '../../pdf/ChibaFormsPDF'
-import { projectFileName } from '../../project'
+import { cls, Field, FormOutput, Grid, Section } from './formParts'
 
 interface Props {
   value: ChibaFormsInput
@@ -17,27 +16,8 @@ interface Props {
   onChange: (v: ChibaFormsInput) => void
 }
 
-const cls = 'w-full border border-gray-300 rounded px-3 py-2 text-sm'
 type KeysOf<T> = { [K in keyof ChibaFormsInput]: ChibaFormsInput[K] extends T ? K : never }[keyof ChibaFormsInput]
 type TextKey = Exclude<KeysOf<string>, 'directKind' | 'policy' | 'qcBasis' | 'completedSediment' | 'onsiteType'>
-
-function Field({ label, note, wide, children }: { label: string; note?: string; wide?: boolean; children: ReactNode }) {
-  return (
-    <label className={`block ${wide ? 'sm:col-span-2' : ''}`}>
-      <span className="block text-sm font-medium text-gray-700 mb-1">{label}</span>
-      {children}
-      {note && <span className="block text-xs text-gray-500 mt-1">{note}</span>}
-    </label>
-  )
-}
-
-const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="sm:border border-gray-200 rounded max-sm:border-t max-sm:pt-4 sm:p-4 space-y-4">
-    <h3 className="text-sm font-semibold text-gray-700">{title}</h3>
-    {children}
-  </section>
-)
-const Grid = ({ children }: { children: ReactNode }) => <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">{children}</div>
 
 interface Column<T> { key: keyof T & string; label: string; step?: number }
 
@@ -75,8 +55,6 @@ function RowsInput<T extends object>({ name, rows, columns, create, max, addLabe
 }
 
 export function ChibaFormsForm({ value: x, projectName, forms, isPlan1, isDam, returnPeriods, onChange }: Props) {
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
   // 入力した内容を消さないよう、行の削除と同時に入力中の文字も捨てる
   const [rowsKey, setRowsKey] = useState(0)
   const set = <K extends keyof ChibaFormsInput>(key: K, v: ChibaFormsInput[K]) => onChange({ ...x, [key]: v })
@@ -104,26 +82,6 @@ export function ChibaFormsForm({ value: x, projectName, forms, isPlan1, isDam, r
       </select>
     </Field>
   )
-
-  const download = async () => {
-    if (!forms) return
-    setBusy(true)
-    setFailed(false)
-    try {
-      const blob = await pdf(<ChibaFormsPDF projectName={projectName} input={x} forms={forms} />).toBlob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `千葉県様式_${projectFileName(projectName).replace(/\.json$/, '.pdf')}`
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(url), 60000)
-    } catch (e) {
-      console.error(e)
-      setFailed(true)
-    } finally {
-      setBusy(false)
-    }
-  }
 
   return (
     <div className="space-y-6">
@@ -250,26 +208,14 @@ export function ChibaFormsForm({ value: x, projectName, forms, isPlan1, isDam, r
         {area('maintenance', '維持管理のための方策', '例: 管理に必要な図書を市に引き継ぐ。管理要領案は別紙のとおりとする。')}
       </Section>
 
-      {!forms && <p className="text-sm text-amber-700 bg-amber-50 rounded p-3">①基本条件と③構造設計を入力すると、様式を出力できます。</p>}
-      {forms && (
-        <div className="bg-gray-50 rounded p-4 space-y-3 text-sm">
-          <p className="text-gray-700">作成する様式: {formNames(forms).join('、')}</p>
-          {forms.warnings.length > 0 && (
-            <ul className="text-amber-700 list-disc pl-5 space-y-1">{forms.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
-          )}
-          {forms.missing.length > 0 && (
-            <div className="text-gray-600">
-              <p className="font-medium">空欄で出力される項目</p>
-              <ul className="list-disc pl-5 space-y-1">{forms.missing.map((m) => <li key={m.form}>{m.form}: {m.items.join('、')}</li>)}</ul>
-            </div>
-          )}
-        </div>
-      )}
-      {failed && <p className="text-sm text-red-600">PDFを作成できませんでした。通信状態を確認して、もう一度お試しください。</p>}
-      <button type="button" disabled={!forms || busy} onClick={download}
-        className="w-full py-3 rounded text-white font-semibold bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 transition-colors">
-        {busy ? 'PDF生成中...' : '様式PDFをダウンロード'}
-      </button>
+      <FormOutput
+        ready={forms !== null}
+        contents={forms ? formNames(forms).join('、') : ''}
+        warnings={forms?.warnings ?? []}
+        missing={forms?.missing.map((m) => `${m.form}: ${m.items.join('、')}`) ?? []}
+        filePrefix="千葉県様式" projectName={projectName}
+        create={() => <ChibaFormsPDF projectName={projectName} input={x} forms={forms!} />}
+      />
     </div>
   )
 }

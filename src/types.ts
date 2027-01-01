@@ -3,6 +3,7 @@ import type { CustomRainfall } from './standards/customRainfall'
 import type { ForestInput } from './calc/forest'
 import type { GeneralInput } from './calc/general'
 import type { OutletInput } from './calc/outlet'
+import type { TochigiFormInput } from './calc/tochigiForm'
 import type { WorksInput } from './drawings/works'
 
 // 池の断面形状
@@ -96,4 +97,5 @@ export interface AppState {
   outletInput: OutletInput
   worksInput: WorksInput            // 放流施設の図面だけに使う寸法
   formsInput: ChibaFormsInput       // 千葉県の様式
+  tochigiForm: TochigiFormInput     // 栃木県の調整池計画諸元一覧表
 }

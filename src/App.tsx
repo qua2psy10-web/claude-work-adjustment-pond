@@ -11,6 +11,8 @@ import { OutletForm } from './components/forms/OutletForm'
 import { Plan1DischargeForm } from './components/forms/Plan1DischargeForm'
 import { ExactDischargeForm } from './components/forms/ExactDischargeForm'
 import { ChibaFormsForm } from './components/forms/ChibaFormsForm'
+import { TochigiFormForm } from './components/forms/TochigiFormForm'
+import { buildTochigiForm } from './calc/tochigiForm'
 import { ReportPreview } from './components/report/ReportPreview'
 import { prefectureStandards } from './standards/ibaraki'
 import { availablePeriods, customRowError, effectiveRegion, planPeriods } from './standards/customRainfall'
@@ -252,6 +254,12 @@ export default function App() {
     [hasForms, design, general, outlet],
   )
 
+  const hasTochigiForm = isForest && state.basic.prefecture === 'tochigi'
+  const tochigiForm = useMemo(
+    () => (hasTochigiForm && forest ? buildTochigiForm({ state, forest, structure: structureResult, discharge: dischargeResult }) : null),
+    [hasTochigiForm, state, forest, structureResult, dischargeResult],
+  )
+
   const drawings = useMemo(() => projectDrawings({ state, forest, general, outlet }), [state, forest, general, outlet])
 
   const structureOk = general
@@ -264,7 +272,7 @@ export default function App() {
     { id: 3, label: '③ 構造設計', isValid: structureResult ? structureResult.isCapacityOk && structureOk : null },
     { id: 4, label: '④ 放流設備', isValid: dischargeResult ? dischargeResult.isDischargeOk && outlet?.ok !== false : null },
     { id: 5, label: '⑤ 報告書', isValid: null },
-    ...(hasForms ? [{ id: 6, label: '⑥ 県の様式', isValid: null }] : []),
+    ...(hasForms || hasTochigiForm ? [{ id: 6, label: '⑥ 県の様式', isValid: null }] : []),
   ]
 
   return (
@@ -406,6 +414,16 @@ export default function App() {
                 dischargeResult={dischargeResult}
                 outlet={outlet}
                 drawings={drawings}
+              />
+            )}
+            {activeTab === 6 && hasTochigiForm && (
+              <TochigiFormForm
+                value={state.tochigiForm}
+                projectName={state.basic.projectName}
+                form={tochigiForm}
+                isDam={state.forestInput.damType !== 'excavated'}
+                totalDepthM={structureResult?.totalDepthM ?? null}
+                onChange={(tochigiForm) => setState((s) => ({ ...s, tochigiForm }))}
               />
             )}
             {activeTab === 6 && hasForms && (
