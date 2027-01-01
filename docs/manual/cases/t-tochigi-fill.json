@@ -1,0 +1,310 @@
+{
+ "app": "choseichi-design",
+ "version": 1,
+ "savedAt": "2026-12-27T00:00:00Z",
+ "input": {
+  "basic": {
+   "basis": "forest",
+   "projectName": "説明用",
+   "prefecture": "tochigi",
+   "rainfallRegion": "yaita",
+   "basinAreaHa": 0,
+   "returnPeriodYears": 30,
+   "allowableDischargeM3s": 0.236,
+   "customRainfall": {
+    "regionKey": "",
+    "source": "",
+    "rows": []
+   }
+  },
+  "hydrologyInput": {
+   "concentrationTimeMin": 10
+  },
+  "structureInput": {
+   "shape": "trapezoidal",
+   "bottomWidthM": 40,
+   "poolLengthM": 70,
+   "waterDepthM": 4,
+   "slopeRatio": 3,
+   "lining": "grass",
+   "freeboardM": 1.5
+  },
+  "outletInput": {
+   "slopeInv": 100,
+   "roughness": 0,
+   "diameterMm": 0,
+   "shaftSpillway": false
+  },
+  "generalInput": {
+   "pondType": "fill",
+   "spillwayWidthM": 10,
+   "areas": {
+    "impervious": 5.95,
+    "pervious": 3.5
+   },
+   "infiltration": {
+    "enabled": false,
+    "treated": {
+     "impervious": 2.5
+    },
+    "permeabilityMh": 0.122,
+    "groundwaterNear": false,
+    "facilities": [
+     {
+      "type": "pit",
+      "widthM": 0.7,
+      "headM": 0.7,
+      "safety": 0,
+      "unitM3h": 0,
+      "quantity": 190,
+      "onsite": false
+     },
+     {
+      "type": "trench",
+      "widthM": 0.6,
+      "headM": 0.7,
+      "safety": 0,
+      "unitM3h": 0,
+      "quantity": 380,
+      "onsite": false
+     },
+     {
+      "type": "pavement",
+      "widthM": 0.7,
+      "headM": 0.3,
+      "safety": 0,
+      "unitM3h": 0,
+      "quantity": 6300,
+      "onsite": false
+     },
+     {
+      "type": "trench",
+      "widthM": 0.5,
+      "headM": 0.8,
+      "safety": 0,
+      "unitM3h": 0,
+      "quantity": 120,
+      "onsite": true
+     }
+    ]
+   },
+   "onsite": {
+    "enabled": false,
+    "catchment": {
+     "impervious": 1
+    },
+    "infiltrated": {
+     "impervious": 0.3
+    },
+    "storageAreaM2": 4000,
+    "maxDepthM": 0.3,
+    "gutterDepthM": 0.3,
+    "allowableM3s": 0,
+    "orificeM": 0
+   },
+   "gravel": {
+    "enabled": false,
+    "catchment": {
+     "impervious": 0.5
+    },
+    "planAreaM2": 1500,
+    "thicknessM": 1,
+    "sandM": 0.1,
+    "permeabilityMh": 0.122,
+    "groundwaterNear": false,
+    "hasOrifice": false,
+    "allowableM3s": 0,
+    "orificeM": 0
+   },
+   "storageMethod": "plan1",
+   "plan1Area": "1300"
+  },
+  "formsInput": {
+   "purpose": "住宅地の開発",
+   "developer": "架空建設株式会社",
+   "periodFrom": "令和8年4月",
+   "periodTo": "令和9年3月",
+   "company": "架空設計事務所",
+   "department": "設計部",
+   "designer": "見本 太郎",
+   "tel": "000-0000-0000",
+   "email": "sample@example.com",
+   "address": "千葉県架空市見本町1-2",
+   "before": {
+    "forest": 0.2,
+    "field": 7.25,
+    "residential": 0,
+    "other": 0,
+    "public": 2
+   },
+   "landUse": [
+    {
+     "name": "宅地",
+     "areaHa": 4.77,
+     "imperviousHa": 2.8
+    },
+    {
+     "name": "商業施設",
+     "areaHa": 2.16,
+     "imperviousHa": 1.75
+    },
+    {
+     "name": "公園",
+     "areaHa": 0.3,
+     "imperviousHa": 0
+    },
+    {
+     "name": "道路",
+     "areaHa": 1.85,
+     "imperviousHa": 1.1
+    },
+    {
+     "name": "調整池",
+     "areaHa": 0.37,
+     "imperviousHa": 0.3
+    }
+   ],
+   "river": "一級河川 見本川",
+   "riverManager": "千葉県 架空土木事務所",
+   "channel": "見本水路",
+   "channelManager": "架空市",
+   "overview": "・開発地区の流末に見本調整池を整備する。\n・調整池だけで流出抑制を行うため、雨水排水計画その1による。",
+   "outsideHa": 0,
+   "directHa": 0,
+   "directKind": "none",
+   "policy": "plan2",
+   "qcBasis": "capacity",
+   "riverYears": 10,
+   "channelLengthM": 900,
+   "velocityMs": 3,
+   "inletMin": 5,
+   "sections": [
+    {
+     "name": "No.1",
+     "widthM": 6,
+     "areaM2": 9.6,
+     "perimeterM": 9.2,
+     "slopeInv": 400,
+     "roughness": 0.03,
+     "basinKm2": 3.1
+    },
+    {
+     "name": "No.2",
+     "widthM": 6.5,
+     "areaM2": 10.2,
+     "perimeterM": 9.8,
+     "slopeInv": 450,
+     "roughness": 0.03,
+     "basinKm2": 3.4
+    },
+    {
+     "name": "No.3",
+     "widthM": 5.8,
+     "areaM2": 9.1,
+     "perimeterM": 9,
+     "slopeInv": 420,
+     "roughness": 0.03,
+     "basinKm2": 3.6
+    }
+   ],
+   "pondName": "見本調整池",
+   "bedTp": "14.5",
+   "foundationTp": "13.5",
+   "crestWidthM": 4,
+   "completedSediment": "completed",
+   "tests": [
+    {
+     "facility": "浸透ます（実物）",
+     "headM": 0.8,
+     "specificM2": 6.526,
+     "finalM3h": 0.798
+    }
+   ],
+   "directZone": "宅地",
+   "gravelZone": "商業施設 広場",
+   "onsiteName": "商業施設駐車場",
+   "onsiteChannel": "見本水路",
+   "onsiteSource": "屋根、駐車場",
+   "onsitePlace": "駐車場",
+   "onsiteType": "bank",
+   "onsiteGroundTp": "22",
+   "managers": "調整池は市に移管する予定である。",
+   "maintenance": "調整池の管理に必要な図書を市に引き継ぐ。"
+  },
+  "forestInput": {
+   "permeability": "mid",
+   "areas": {
+    "before": {
+     "forest": 8,
+     "grass": 0,
+     "crop": 1,
+     "bare": 0,
+     "impervious": 0
+    },
+    "during": {
+     "forest": 3,
+     "grass": 0,
+     "crop": 0,
+     "bare": 6,
+     "impervious": 0
+    },
+    "after": {
+     "forest": 3,
+     "grass": 3,
+     "crop": 0,
+     "bare": 0,
+     "impervious": 3
+    }
+   },
+   "coefficients": {
+    "before": {
+     "forest": 0.5,
+     "grass": 0.6,
+     "crop": 0.7,
+     "bare": 0.9,
+     "impervious": 0.9
+    },
+    "during": {
+     "forest": 0.6,
+     "grass": 0.7,
+     "crop": 0.8,
+     "bare": 1,
+     "impervious": 1
+    },
+    "after": {
+     "forest": 0.6,
+     "grass": 0.7,
+     "crop": 0.8,
+     "bare": 1,
+     "impervious": 1
+    }
+   },
+   "downstreamCapacityM3s": 5,
+   "downstreamAreaHa": 100,
+   "downstreamRunoffC": 0.6,
+   "agreedDischargeM3s": 0,
+   "floodPoints": [],
+   "developmentAreaHa": 6,
+   "sedimentRate": 400,
+   "sedimentYears": 1,
+   "damType": "fill",
+   "spillwayWidthM": 8
+  },
+  "dischargeInput": {
+   "type": "orifice",
+   "orificeDiameterM": 0.34,
+   "orificeCount": 1,
+   "weirLengthM": 1.0
+  },
+  "tochigiForm": {
+   "pondName": "1号調整池",
+   "damHeightM": 7,
+   "crestWidthM": 4,
+   "irrigationM3": 0,
+   "screen": "目開き 50",
+   "spillwayFlowM3s": 0,
+   "spillwayHeadM": 0,
+   "spillwayShape": ""
+  }
+ }
+}

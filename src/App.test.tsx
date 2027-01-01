@@ -539,3 +539,14 @@ it('降雨強度式を手入力すると確率年に加わり、地域を変え�
   fireEvent.click(screen.getByLabelText('手入力の式1 削除'))
   expect(screen.getByText(/降雨強度式を手入力する/)).toBeTruthy()
 })
+
+it('栃木県では、調整池計画諸元一覧表の画面が加わる', () => {
+  render(<App />)
+  expect(screen.queryByText(/⑥ 県の様式/)).toBeNull()
+  change(screen.getByDisplayValue('茨城県'), 'tochigi')
+  fireEvent.click(screen.getByText(/⑥ 県の様式/))
+  expect(screen.getByText(/調整池計画諸元一覧表）$/)).toBeTruthy()
+  expect((screen.getByText('様式PDFをダウンロード') as HTMLButtonElement).disabled).toBe(true)
+  change(screen.getByLabelText('調整池の名称'), '1号調整池')
+  expect((screen.getByLabelText('調整池の名称') as HTMLInputElement).value).toBe('1号調整池')
+})

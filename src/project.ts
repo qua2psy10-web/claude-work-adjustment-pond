@@ -6,6 +6,7 @@ import { MAX_FLOOD_POINTS, newFloodPoint } from './calc/forestFlood'
 import { MAX_EXTRA_PERIODS, defaultGeneralInput, type PeriodAllowable } from './calc/general'
 import { MAX_UPPER_ORIFICES, ORIFICE_SHAPE_LABELS, newUpperOrifice } from './calc/orifice'
 import { defaultOutletInput } from './calc/outlet'
+import { defaultTochigiForm } from './calc/tochigiForm'
 import { MAX_STAGES, newStage } from './calc/stages'
 import { FACILITY_TYPES, newFacility, type Facility } from './calc/infiltration'
 import { availablePeriods, defaultCustomRainfall, MAX_CUSTOM_ROWS, newCustomRow, planPeriods } from './standards/customRainfall'
@@ -55,11 +56,12 @@ export const defaultState = (): AppState => ({
   outletInput: defaultOutletInput(),
   worksInput: defaultWorksInput(),
   formsInput: defaultChibaForms(),
+  tochigiForm: defaultTochigiForm(),
 })
 
 const SECTION_LABELS: Record<keyof AppState, string> = {
   basic: '基本条件', generalInput: '流域・調整池の条件', forestInput: '林地開発許可基準の条件',
-  hydrologyInput: '水文計算', structureInput: '構造設計', dischargeInput: '放流設備', outletInput: '放流管', worksInput: '放流施設の図面', formsInput: '県の様式',
+  hydrologyInput: '水文計算', structureInput: '構造設計', dischargeInput: '放流設備', outletInput: '放流管', worksInput: '放流施設の図面', formsInput: '県の様式', tochigiForm: '県の様式',
 }
 
 // 選択肢が決まっている項目
@@ -98,6 +100,9 @@ const LISTS: Record<string, { row: () => object; max: number }> = {
 
 const EXTRA_PERIODS = Object.values(prefectureStandards).flatMap((s) => s.availableReturnPeriods)
 
+// 後から加えた項目のうち、ないことを知らせる必要がないもの（初期値が「使っていない」「空欄」で、計算結果が変わらない）
+const OPTIONAL = ['basic.customRainfall', 'tochigiForm']
+
 // 計算が終わらなくなるような値を受け付けない
 const MAX_NUMBER = 1e7
 const isNumber = (v: unknown): v is number =>
@@ -117,7 +122,7 @@ export type ParseResult = { project: ParsedProject; error: null } | { project: n
 // 初期値と同じ形になるように値を取り込む。形の合わない値は初期値のままとし、その場所を記録する
 function conform(base: unknown, data: unknown, path: string, invalid: string[], missing: string[]): unknown {
   if (data === undefined) {
-    if (path !== 'basic.customRainfall') missing.push(path)      // ないのは手入力の式を使っていない場合
+    if (!OPTIONAL.includes(path)) missing.push(path)
     return base
   }
   const reject = () => {
