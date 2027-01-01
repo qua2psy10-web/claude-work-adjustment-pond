@@ -122,9 +122,11 @@ export function ForestForm({ value, prefecture, returnPeriodYears, availableRetu
         <Field label="下流地点の集水面積 (ha)">
           <Num value={value.downstreamAreaHa} step={0.1} onChange={(n) => set('downstreamAreaHa', n)} />
         </Field>
-        <Field label="下流地点の開発前流出係数">
-          <Num value={value.downstreamRunoffC} step={0.05} onChange={(n) => set('downstreamRunoffC', n)} />
-        </Field>
+        {!standard.rules.downstreamByArea && (
+          <Field label="下流地点の開発前流出係数">
+            <Num value={value.downstreamRunoffC} step={0.05} onChange={(n) => set('downstreamRunoffC', n)} />
+          </Field>
+        )}
         <Field label="管理者との協議放流量 (m³/s)" note="ない場合は空欄">
           <Num value={value.agreedDischargeM3s} step={0.001} onChange={(n) => set('agreedDischargeM3s', n)} />
         </Field>

@@ -335,7 +335,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
       </Page>
 
       {/* ============ 2章 流域 ============ */}
-      {forest && <ForestBasinPage forest={forest} notes={forestStandard.notes} pageNo={2} />}
+      {forest && <ForestBasinPage forest={forest} notes={[...(region?.notes ?? []), ...forestStandard.notes]} byArea={forestStandard.rules.downstreamByArea} pageNo={2} />}
       {forest && flood && <ForestFloodPage forest={forest} flood={flood} planYears={basic.returnPeriodYears} pageNo={3} />}
       {general && (
         <GeneralBasinPage general={general} standard={generalStandard}

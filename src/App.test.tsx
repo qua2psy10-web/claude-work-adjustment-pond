@@ -487,3 +487,24 @@ it('茨城県で第10条を選ぶと、2段のオリフィスを自動で決め�
   expect(screen.getByText('間の確率年の確認')).toBeTruthy()
   expect((screen.getByLabelText('2段目 敷高（池底から）(m)') as HTMLInputElement).value).toBe('')
 })
+
+it('栃木県は林地開発許可だけを選べ、県の条件に切り替わる', () => {
+  render(<App />)
+  change(screen.getByDisplayValue('茨城県'), 'tochigi')
+  expect((screen.getByLabelText('適用基準') as HTMLSelectElement).value).toBe('forest')
+  expect((screen.getByText('防災調整池（対応していません）') as HTMLOptionElement).disabled).toBe(true)
+  expect(screen.getByText(/栃木県は林地開発許可だけに対応/)).toBeTruthy()
+  const period = screen.getByLabelText(/^計画確率年/) as HTMLSelectElement
+  expect([...period.options].map((o) => o.value)).toEqual(['30'])
+  expect(screen.queryByText('下流地点の開発前流出係数')).toBeNull()
+  change(screen.getByLabelText('降雨強度式の地域'), 'shioya')
+  expect(screen.getByText(/塩谷町が載っていない/)).toBeTruthy()
+
+  change(screen.getByDisplayValue('栃木県'), 'chiba')
+  change(period, '50')
+  change(screen.getByDisplayValue('千葉県'), 'tochigi')
+  expect((screen.getByLabelText(/^計画確率年/) as HTMLSelectElement).value).toBe('30')
+  change(screen.getByDisplayValue('栃木県'), 'ibaraki')
+  change(screen.getByLabelText('適用基準'), 'general')
+  expect(screen.getByLabelText(/^開発する土地の面積/)).toBeTruthy()
+})

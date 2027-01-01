@@ -6,4 +6,6 @@ export interface PrefectureStandard {
   rainfall: RainfallStandard
   // 対応する確率年リスト
   availableReturnPeriods: number[]
+  // 林地開発許可だけに対応する県で、画面に示す理由。GENERAL_STANDARDS に項目がない
+  forestOnly?: string
 }

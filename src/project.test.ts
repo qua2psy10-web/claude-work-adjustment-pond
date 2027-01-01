@@ -99,6 +99,7 @@ describe('案件ファイル', () => {
     ['組み込みの名前の県', (i) => { i.basic.prefecture = 'constructor' }, '基本条件'],
     ['県と合わない地域', (i) => { i.basic.rainfallRegion = 'mito' }, '基本条件'],
     ['対応していない確率年', (i) => { i.basic.returnPeriodYears = 40 }, '基本条件'],
+    ['対応していない基準の県', (i) => { i.basic.prefecture = 'tochigi' }, '基本条件'],
     ['県と合わない堆砂量の区分', (i) => { i.generalInput.sedimentOption = 'large' }, '流域・調整池の条件'],
     ['長すぎる到達時間', (i) => { i.hydrologyInput.concentrationTimeMin = 3015 }, '水文計算'],
     ['知らない浸透施設', (i) => { i.generalInput.infiltration.facilities.push({ type: 'toString' }) }, '流域・調整池の条件'],
