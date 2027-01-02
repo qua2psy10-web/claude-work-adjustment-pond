@@ -6,6 +6,7 @@ import { MAX_FLOOD_POINTS, newFloodPoint } from './calc/forestFlood'
 import { MAX_EXTRA_PERIODS, defaultGeneralInput, type PeriodAllowable } from './calc/general'
 import { MAX_UPPER_ORIFICES, ORIFICE_SHAPE_LABELS, newUpperOrifice } from './calc/orifice'
 import { defaultOutletInput } from './calc/outlet'
+import { CHANNEL_SHAPE_LABELS, MAX_CHANNELS, newChannel } from './calc/channel'
 import { defaultTochigiForm } from './calc/tochigiForm'
 import { MAX_STAGES, newStage } from './calc/stages'
 import { FACILITY_TYPES, newFacility, type Facility } from './calc/infiltration'
@@ -69,6 +70,7 @@ const CHOICES: Record<string, readonly string[]> = {
   'basic.basis': ['general', 'forest'],
   'basic.prefecture': Object.keys(prefectureStandards),
   'forestInput.permeability': Object.keys(PERMEABILITY_LABELS),
+  'forestInput.channels[].shape': Object.keys(CHANNEL_SHAPE_LABELS),
   'forestInput.damType': Object.keys(DAM_TYPE_LABELS),
   'generalInput.pondType': Object.keys(DAM_TYPE_LABELS),
   'generalInput.storageMethod': ['exact', 'simplified', 'plan1'],
@@ -91,6 +93,7 @@ const CHOICES: Record<string, readonly string[]> = {
 const LISTS: Record<string, { row: () => object; max: number }> = {
   'basic.customRainfall.rows': { row: newCustomRow, max: MAX_CUSTOM_ROWS },
   'generalInput.upperOrifices': { row: newUpperOrifice, max: MAX_UPPER_ORIFICES },
+  'forestInput.channels': { row: newChannel, max: MAX_CHANNELS },
   'forestInput.floodPoints': { row: newFloodPoint, max: MAX_FLOOD_POINTS },
   'structureInput.stages': { row: newStage, max: MAX_STAGES },
   'formsInput.landUse': { row: newLandUse, max: MAX_LAND_USE },
@@ -101,7 +104,7 @@ const LISTS: Record<string, { row: () => object; max: number }> = {
 const EXTRA_PERIODS = Object.values(prefectureStandards).flatMap((s) => s.availableReturnPeriods)
 
 // 後から加えた項目のうち、ないことを知らせる必要がないもの（初期値が「使っていない」「空欄」で、計算結果が変わらない）
-const OPTIONAL = ['basic.customRainfall', 'tochigiForm']
+const OPTIONAL = ['basic.customRainfall', 'tochigiForm', 'forestInput.channels', 'forestInput.riverSpecific']
 
 // 計算が終わらなくなるような値を受け付けない
 const MAX_NUMBER = 1e7

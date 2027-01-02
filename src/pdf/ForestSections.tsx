@@ -2,6 +2,7 @@ import { Page, Text, View } from '@react-pdf/renderer'
 import type { ReactNode } from 'react'
 import { COVERS, COVER_LABELS, DAM_TYPE_LABELS, FLOOD_STATUS_LABELS, PERMEABILITY_LABELS } from '../standards/forest'
 import type { ForestDesign, ForestPhase } from '../calc/forest'
+import { CHANNEL_SHAPE_LABELS, type ChannelSurvey } from '../calc/channel'
 import { isSelected, type FloodResult } from '../calc/forestFlood'
 import type { ReleaseCheck } from '../calc/releaseCheck'
 import { Grid } from './ExactSections'
@@ -13,7 +14,7 @@ const f1 = (n: number) => n.toFixed(1)
 const PHASES: ForestPhase[] = ['before', 'during', 'after']
 
 // 2.1 流出係数・許容放流量
-export function ForestBasinPage({ forest, notes, byArea, pageNo }: { forest: ForestDesign; notes: string[]; byArea: boolean; pageNo: number }) {
+export function ForestBasinPage({ forest, notes, byArea, floodNo, pageNo }: { forest: ForestDesign; notes: string[]; byArea: boolean; floodNo: string; pageNo: number }) {
   const { input, result: r } = forest
   const head = ['地表状態', '開発前 A\n(ha)', '開発前 f', '開発中 A\n(ha)', '開発中 f', '開発後 A\n(ha)', '開発後 f']
   const rows = COVERS.filter((k) => PHASES.some((p) => input.areas[p][k] > 0)).map((k) => [
@@ -67,11 +68,17 @@ export function ForestBasinPage({ forest, notes, byArea, pageNo }: { forest: For
             </Text>
           </>
         )}
+        {r.channels && (
+          <>
+            <Text style={styles.calcLine}>下流の比流量による放流量　Qpc = 最小比流量 × A / 100　（比流量は 2.2 による）</Text>
+            <Text style={styles.calcLine}>= {f3(r.channels.specific)} × {f3(r.basinAreaHa)} / 100 = {f3((r.channels.specific * r.basinAreaHa) / 100)} (m³/s)</Text>
+          </>
+        )}
         {input.agreedDischargeM3s > 0 && (
           <Text style={styles.calcLine}>河川等管理者との協議値 = {f3(input.agreedDischargeM3s)} (m³/s)</Text>
         )}
         {r.flood?.points.some(isSelected) && (
-          <Text style={styles.calcLine}>水害の防止による放流量 = {f3(Math.min(...r.flood.points.filter(isSelected).map((p) => p.planAllowableM3s)))} (m³/s)　（2.2 による）</Text>
+          <Text style={styles.calcLine}>水害の防止による放流量 = {f3(Math.min(...r.flood.points.filter(isSelected).map((p) => p.planAllowableM3s)))} (m³/s)　（{floodNo} による）</Text>
         )}
         <Text style={styles.calcLine}>∴ 許容放流量 Qa = {f3(r.allowableDischargeM3s)} (m³/s)　（{r.allowableBasis}による）</Text>
       </View>
@@ -86,8 +93,49 @@ export function ForestBasinPage({ forest, notes, byArea, pageNo }: { forest: For
 
 const L = ({ children }: { children: ReactNode }) => <Text style={styles.calcLine}>{children}</Text>
 
-// 2.2 水害の防止（計画確率年及び n 年確率）
-export function ForestFloodPage({ forest, flood, planYears, pageNo }: { forest: ForestDesign; flood: FloodResult; planYears: number; pageNo: number }) {
+// 2.2 下流水路の流下能力及び比流量（栃木県）
+export const CHANNEL_TITLE = '2.2 下流水路の流下能力及び比流量'
+export function ChannelPage({ survey, areaHa, pageNo }: { survey: ChannelSurvey; areaHa: number; pageNo: number }) {
+  const { points, governing, riverSpecific, specific } = survey
+  const f4 = (n: number) => n.toFixed(4)
+  const sizeOf = ({ input: c }: (typeof points)[number]) =>
+    c.shape === 'pipe' ? `φ${f2(c.widthM)}` : c.shape === 'other' ? '－' : `${f2(c.widthM)} × ${f2(c.heightM)}${c.slopeRatio > 0 ? `\n側壁 1:${c.slopeRatio}` : ''}`
+  return (
+    <Page size="A4" style={styles.page}>
+      <PageChrome pageNo={pageNo} />
+      <Text style={styles.sectionTitle}>{CHANNEL_TITLE}</Text>
+      <Text style={styles.clause}>1) 計算式</Text>
+      <View style={styles.calcBlock}>
+        <L>流下能力 Qc = A ・ V　　流速 V = 1/n ・ R^(2/3) ・ I^(1/2)　（マニング式）　　径深 R = A / P</L>
+        <L>比流量 q = Qc / A'　　A'：地点の集水区域面積 (km²)</L>
+      </View>
+      {points.length > 0 && (
+        <>
+          <Text style={styles.clause}>2) 調査地点の断面</Text>
+          <Grid heads={['地点', '断面の形', '寸法 幅×高さ\n(m)', '算定水深\n(m)', '勾配 I', '粗度係数 n', "集水区域面積 A'\n(ha)"]} weights={[1.5, 1.5, 1.5, 1.2, 0.9, 0.9, 1.3]}
+            rows={points.map((p) => [
+              p.name, p.input.shape === 'other' ? 'その他' : CHANNEL_SHAPE_LABELS[p.input.shape], sizeOf(p),
+              p.depthM === null ? '－' : `${f3(p.depthM)}\n（${p.input.depthPercent}%）`, `1/${p.input.slopeInv}`, String(p.input.roughness), f3(p.input.basinHa),
+            ])} />
+          <Text style={styles.clause}>3) 流下能力計算表</Text>
+          <Grid heads={['地点', '断面積 A\n(m²)', '潤辺 P\n(m)', '径深 R\n(m)', '流速 V\n(m/s)', '流下能力 Qc\n(m³/s)', '比流量 q\n(m³/s/km²)', '判定']} weights={[1.5, 1, 1, 1, 1, 1.2, 1.2, 0.8]}
+            rows={points.map((p) => [
+              p.name, f4(p.areaM2), f3(p.perimeterM), f4(p.radiusM), f3(p.velocityMs), f3(p.capacityM3s), f3(p.specific), p === governing ? '最小' : '',
+            ])} />
+        </>
+      )}
+      <Text style={styles.clause}>{points.length > 0 ? 4 : 2}) 許容放流量の算定に用いる比流量</Text>
+      <View style={styles.calcBlock}>
+        {riverSpecific > 0 && <L>流末の放流河川の比流量 = {f3(riverSpecific)} (m³/s/km²)</L>}
+        <L>∴ 比流量 = {f3(specific)} (m³/s/km²)　（{governing?.name ?? '放流河川'}）</L>
+        <L>比流量による放流量 Qpc = {f3(specific)} × {f3(areaHa)} / 100 = {f3((specific * areaHa) / 100)} (m³/s)</L>
+      </View>
+    </Page>
+  )
+}
+
+// 2.2（流下能力計算表があれば 2.3） 水害の防止（計画確率年及び n 年確率）
+export function ForestFloodPage({ forest, flood, planYears, no, pageNo }: { forest: ForestDesign; flood: FloodResult; no: string; planYears: number; pageNo: number }) {
   const { result: r } = forest
   const { points, conditions } = flood
   const selected = points.filter(isSelected)
@@ -97,7 +145,7 @@ export function ForestFloodPage({ forest, flood, planYears, pageNo }: { forest: 
   return (
     <Page size="A4" style={styles.page}>
       <PageChrome pageNo={pageNo} />
-      <Text style={styles.sectionTitle}>{FLOOD_TITLE}</Text>
+      <Text style={styles.sectionTitle}>{floodTitle(no)}</Text>
 
       <Text style={styles.clause}>1) 下流の地点の選定</Text>
       <View style={styles.calcBlock}>
@@ -160,7 +208,7 @@ export function ForestFloodPage({ forest, flood, planYears, pageNo }: { forest: 
     </Page>
   )
 }
-export const FLOOD_TITLE = '2.2 水害の防止のための許容放流量'
+export const floodTitle = (no: string) => `${no} 水害の防止のための許容放流量`
 
 // 4.1 簡便式による最高水位と放流量の判定（林地開発・防災調整池で共通）
 export function ReleaseSection({ release, waterDepthM, no }: { release: ReleaseCheck; waterDepthM: number; no: number }) {

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { NumberInput } from '../NumberInput'
+import { ChannelsForm } from './ChannelsForm'
 import { FloodPointsForm } from './FloodPointsForm'
 import {
   COVERS, COVER_LABELS, DAM_TYPE_LABELS, FOREST_RUNOFF, FOREST_STANDARDS, PERMEABILITY_LABELS, SEDIMENT_RATES,
@@ -116,7 +117,7 @@ export function ForestForm({ value, prefecture, returnPeriodYears, availableRetu
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-        <Field label="下流地点の流下能力 (m³/s)" note={`1/${returnPeriodYears} 年確率の放流量を流下能力まで絞る場合のみ。n 年確率でも判定する場合は、下の「水害の防止」に入力`}>
+        <Field label="下流地点の流下能力 (m³/s)" note={`1/${returnPeriodYears} 年確率の放流量を流下能力まで絞る場合のみ。n 年確率でも判定する場合は、下の「水害の防止」に入力${standard.rules.channelSurvey ? '。断面から求める場合は「下流水路の流下能力」に入力' : ''}`}>
           <Num value={value.downstreamCapacityM3s} step={0.01} onChange={(n) => set('downstreamCapacityM3s', n)} />
         </Field>
         <Field label="下流地点の集水面積 (ha)">
@@ -152,6 +153,11 @@ export function ForestForm({ value, prefecture, returnPeriodYears, availableRetu
           </Field>
         )}
       </div>
+
+      {standard.rules.channelSurvey && (
+        <ChannelsForm value={value.channels} riverSpecific={value.riverSpecific} survey={result?.channels ?? null}
+          onChange={(channels) => set('channels', channels)} onRiverChange={(n) => set('riverSpecific', n)} />
+      )}
 
       <FloodPointsForm
         value={value.floodPoints} prefecture={prefecture} planYears={returnPeriodYears} available={availableReturnPeriods}

@@ -24,13 +24,14 @@ export interface ForestRules {
   excavatedFreeboardM: number      // 掘込式の天端高の基準値
   excavatedNote: string            // 掘込式で余水吐を計算しない理由（計算書 4.2）
   downstreamByArea: boolean        // 下流の流下能力を、流出係数を含めず面積の比だけで按分する
+  channelSurvey: boolean           // 下流水路の流下能力と比流量を、断面から計算する
   advice: (damType: DamType, developmentAreaHa: number, spillwayYears: number | null) => string[]
 }
 
 // 計画確率年は30年を基本とし、河川等管理者との協議により50年
 export const COMMON_FOREST_RULES: ForestRules = {
   returnPeriods: [30, 50], spillwayReturnPeriods: [200], excavatedFreeboardM: 0.3,
-  excavatedNote: '掘込式のため余水吐は計上しない（溢水しても破堤のおそれがない場合）。', downstreamByArea: false, advice: () => [],
+  excavatedNote: '掘込式のため余水吐は計上しない（溢水しても破堤のおそれがない場合）。', downstreamByArea: false, channelSurvey: false, advice: () => [],
 }
 
 // 第7章 4(2)・(3)
@@ -40,6 +41,7 @@ const TOCHIGI_RULES: ForestRules = {
   excavatedFreeboardM: 0.6,
   excavatedNote: '掘込式の余水吐は本計算に含めていない（2.1 の留意事項による）。',
   downstreamByArea: true,
+  channelSurvey: true,
   advice: (damType, ha, spillwayYears) => damType === 'excavated'
     ? [`手引は、余水吐を原則として${ha >= 5 ? '横越流型式（開発区域5ha以上）' : '排水塔形式（開発区域5ha未満）'}で設けるとしている。設けないことができるのは、流域貯留施設（浅い掘込式など）を完全掘込式とする場合である。掘込式の余水吐の設計流量は手引に定めがなく、本計算に含めていない。`]
     : spillwayYears === 200 ? [] : ['余水吐の設計流量は、手引の原則では 200 年確率の洪水流量による。手引に 200 年の降雨強度式がないため、100 年確率で計算した。100 年確率を使えるのは、災害が発生するおそれがないと県が認める場合に限られるため、県と協議すること。'],
