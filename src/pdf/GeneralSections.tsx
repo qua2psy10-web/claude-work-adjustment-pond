@@ -83,6 +83,12 @@ export function GeneralStructureSection({ general }: { general: GeneralDesign })
       <View style={styles.calcBlock}>
         {r.spillway ? (
           <>
+            {r.spillwayCases.map((c) => (
+              <Text key={c.source} style={styles.calcLine}>
+                {c.source}: 1/{c.returnPeriod} 年確率 × {c.factor}　Qs = {f3(c.dischargeM3s)} (m³/s)　Hs = {f3(c.headM)} (m)
+              </Text>
+            ))}
+            {r.spillwayCases.length > 0 && <Text style={styles.calcLine}>県の資料により規模が異なるため、大きいほうで設計する。</Text>}
             <Text style={styles.calcLine}>
               設計流量 Qs = {r.spillway.factor} × 1/360 × {f3(r.runoff)} × {f3(r.spillway.intensityMmhr)} × {f3(r.basinAreaHa)} = {f3(r.spillway.dischargeM3s)} (m³/s)　（{r.spillway.returnPeriod}年確率）
             </Text>

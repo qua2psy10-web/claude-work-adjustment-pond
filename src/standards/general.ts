@@ -42,6 +42,9 @@ export interface OutletStandard {
   shaftSpillway: boolean                                           // 立坑型洪水吐きの規定がある
 }
 
+// source = もう一方の規模の出典、baseSource = 標準の規模の出典
+export interface SpillwayAlternative { returnPeriod: number; factor: number; source: string; baseSource: string }
+
 // 余裕高の判定。confirmed = 規定で判定、reference = 参考値との比較だけ、none = 数値の規定がない
 export type FreeboardRule = 'confirmed' | 'reference' | 'none'
 
@@ -64,8 +67,8 @@ export interface GeneralStandard {
   autoSediment: (developedHa: number) => string
   spillwayReturnPeriod: (developedHa: number) => number
   spillwayCoeff: number               // 余水吐の越流の流量係数
-  // 資料の中で設計流量の規模が食い違う場合の、もう一方の規模
-  spillwayAlternative: ((developedHa: number) => { returnPeriod: number; factor: number } | null) | null
+  // 資料の中で設計流量の規模が食い違う場合の、もう一方の規模。両方を計算し、大きいほうで判定する
+  spillwayAlternative: ((developedHa: number) => SpillwayAlternative | null) | null
   freeboardDamM: number               // 越流水深に加える余裕
   freeboardRule: Record<DamType, FreeboardRule>
   freeboardNote: Record<DamType, string>
@@ -123,7 +126,9 @@ export const GENERAL_STANDARDS: Record<string, GeneralStandard> = {
     autoSediment: (ha) => (ha >= 5 ? 'large' : 'small'),
     spillwayReturnPeriod: (ha) => (ha >= LARGE_HA ? 200 : 30),
     spillwayCoeff: 1.6,               // 技術基準（第22条の解説）は 1.8 程度。越流水深を大きめに見る市の値を使う
-    spillwayAlternative: (ha) => (ha >= LARGE_HA ? { returnPeriod: 100, factor: 1.44 } : null),
+    spillwayAlternative: (ha) => (ha >= LARGE_HA ? {
+      returnPeriod: 100, factor: 1.44, source: '設計の手引き 計画諸元一覧表', baseSource: '技術基準 第21条',
+    } : null),
     freeboardDamM: 0,
     freeboardRule: { excavated: 'none', concrete: 'reference', fill: 'confirmed' },
     freeboardNote: {

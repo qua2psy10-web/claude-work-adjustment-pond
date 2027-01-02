@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { calcGeneral, checkGeneral, defaultGeneralInput, type GeneralInput } from '../general'
 import { GENERAL_STANDARDS } from '../../standards/general'
+import { IBARAKI_RAINFALL } from '../../standards/rainfall'
 import { prefectureStandards } from '../../standards/ibaraki'
 import type { StructureInput } from '../../types'
 import { calcPoolVolume } from '../structure'
@@ -49,13 +50,13 @@ describe('calcGeneral 茨城県', () => {
   it('開発面積 5ha 以上では、第10条の原則と、余水吐の規模の食い違いを知らせる', () => {
     const small = run('ibaraki', 'mito', { areas: { developed: 4.99 }, pondType: 'fill' }).result!
     expect(small.spillway!.returnPeriod).toBe(30)
-    expect(small.spillwayAlternative).toBeNull()
+    expect(small.spillwayCases).toEqual([])
     expect(small.warnings.join()).not.toContain('第10条')
     const r = run('ibaraki', 'mito', { areas: { developed: 5 }, pondType: 'fill' }).result!
-    expect(r.spillway).toMatchObject({ returnPeriod: 200, factor: 1.2 })
-    expect(r.spillwayAlternative).toMatchObject({ returnPeriod: 100, factor: 1.44 })
-    expect(r.spillwayAlternative!.dischargeM3s / r.spillway!.dischargeM3s).toBeGreaterThan(1.02)
-    expect(r.requiredFreeboardM).toBe(r.spillway!.headM)          // 第21条: 水位が堤体の高さを超えないこと
+    expect(r.spillwayCases).toMatchObject([{ returnPeriod: 200, factor: 1.2 }, { returnPeriod: 100, factor: 1.44 }])
+    expect(r.spillwayCases[1].dischargeM3s / r.spillwayCases[0].dischargeM3s).toBeGreaterThan(1.02)
+    expect(r.spillway).toEqual(r.spillwayCases[1])                // 大きいほうで設計する
+    expect(r.requiredFreeboardM).toBe(r.spillwayCases[1].headM)   // 第21条: 水位が堤体の高さを超えないこと
     expect(r.warnings.join()).toContain('第10条')
     expect(r.warnings.join()).toContain('1/100 年 × 1.44')
   })
@@ -249,9 +250,21 @@ describe('checkGeneral', () => {
     for (const m of ['sandy', 'clayHigh']) expect([slope(3.4, m), slope(3.5, m)]).toEqual(['ng', 'ok'])
   })
 
-  it('茨城県のフィルダム: 余裕高は越流水深以上（第21条）。手引きの規模で不足する場合は OK としない', () => {
-    const freeboard = (freeboardM: number) => checkGeneral(ibaraki, 'fill', { ...st, freeboardM }, 0.3,
-      { alternative: { returnPeriod: 100, factor: 1.44, headM: 0.32 } }).freeboard.status
-    expect([freeboard(0.29), freeboard(0.3), freeboard(0.32)]).toEqual(['ng', 'unconfirmed', 'ok'])
+  it('茨城県のフィルダム: 余裕高は、第21条と手引きの一覧表の大きいほうの越流水深以上', () => {
+    const r = run('ibaraki', 'mito', { areas: { developed: 7, undeveloped: 2.45 }, pondType: 'fill', spillwayWidthM: 10 }).result!
+    const [article21, guide] = r.spillwayCases.map((c) => c.headM)
+    expect(guide).toBeGreaterThan(article21)
+    const freeboard = (freeboardM: number) => checkGeneral(ibaraki, 'fill', { ...st, freeboardM }, r.requiredFreeboardM, { spillwayCases: r.spillwayCases }).freeboard
+    expect([article21 - 0.001, article21, guide - 0.001, guide].map((h) => freeboard(h).status)).toEqual(['ng', 'ng', 'ng', 'ok'])
+    expect(freeboard(guide).note).toContain('大きいほうで判定')
+  })
+  it('茨城県: 降雨強度式を手入力して第21条の規模が上回れば、そちらで判定する', () => {
+    const rainfall = { ...IBARAKI_RAINFALL.regions.mito.coefficients, 200: { a: 4000, n: 2 / 3, b: 5.09 } }
+    const r = calcGeneral({
+      input: { ...defaultGeneralInput(), areas: { developed: 7 }, pondType: 'fill', spillwayWidthM: 10 }, standard: ibaraki, rainfall,
+      returnPeriod: 30, allowableDischargeM3s: 0.2, concentrationTimeMin: 10, structure: st,
+    }).result!
+    expect(r.spillway).toMatchObject({ returnPeriod: 200, factor: 1.2 })
+    expect(r.requiredFreeboardM).toBe(r.spillwayCases[0].headM)
   })
 })

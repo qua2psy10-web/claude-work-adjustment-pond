@@ -135,7 +135,7 @@ export default function App() {
       general: result && {
         input, result,
         checks: checkGeneral(standard, input.pondType, state.structureInput, result.requiredFreeboardM,
-          { fillMaterial: input.fillMaterial, alternative: result.spillwayAlternative }),
+          { fillMaterial: input.fillMaterial, spillwayCases: result.spillwayCases }),
       },
       generalErrors: errors,
     }
