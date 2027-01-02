@@ -75,6 +75,16 @@ describe('水害の防止の許容放流量', () => {
     expect(conditions.map((c) => [c.returnPeriodYears, c.basis])).toEqual([[30, '水害の防止（乙）'], [10, '乙'], [5, '甲']])
   })
 
+  it('到達時間が同じ地点では、入力の順番によらず厳しい地点の条件も課す', () => {
+    const weak = point({ name: '甲', areaHa: 109, runoffC: 0.7, concentrationTimeMin: 15, capacityM3s: 2.1 })   // どちらも最短の確率年の流量を下回る
+    const other = point({ name: '乙', areaHa: 40, runoffC: 0.65, concentrationTimeMin: 15, capacityM3s: 2.4 })
+    const a = run([weak, other]), b = run([other, weak])
+    expect(a.floodStorageM3).toBe(b.floodStorageM3)
+    const low = Math.min(...a.flood!.points.map((p) => p.periodAllowableM3s))
+    for (const r of [a, b]) expect(r.flood!.conditions.at(-1)!.allowableM3s).toBe(low)
+    expect(a.flood!.points.find((p) => p.periodAllowableM3s === low)!.status).toBe('weaker')
+  })
+
   it('流下できる地点と増加率1%未満の地点は対象外とし、管理者が必要とした地点は対象とする', () => {
     const capable = point({ capacityM3s: 99 }), minor = point({ areaHa: 500, capacityM3s: 5 })
     const r = run([capable, minor])

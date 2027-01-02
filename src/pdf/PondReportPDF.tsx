@@ -9,10 +9,10 @@ import type { OutletResult } from '../calc/outlet'
 import { OutletSection } from './OutletSection'
 import { prefectureStandards } from '../standards/ibaraki'
 import { calcRainfallIntensity, calcPeakFlow, storageAt } from '../calc/hydrology'
-import { effectiveRegion, formulaText } from '../standards/customRainfall'
+import { customRainfallWarnings, effectiveRegion, formulaText } from '../standards/customRainfall'
 import { DAM_TYPE_LABELS, FOREST_STANDARDS } from '../standards/forest'
 import { GENERAL_STANDARDS } from '../standards/general'
-import { CHECK_LABELS, type GeneralDesign } from '../calc/general'
+import { CHECK_LABELS, storageOf, type GeneralDesign } from '../calc/general'
 import type { ForestDesign } from '../calc/forest'
 import type { ProjectDrawings } from '../drawings'
 import { XYChart } from './charts'
@@ -209,7 +209,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         ...c, outflowM3s: release?.checks.find((x) => x.condition.returnPeriodYears === c.returnPeriodYears)?.outflowM3s,
       }))
   // 計画確率年の洪水調節容量。水害の防止では n 年確率の容量のほうが大きいことがある
-  const planStorageM3 = fr?.planStorageM3 ?? floodStorageM3
+  const planStorageM3 = fr?.planStorageM3 ?? (exact ? storageOf(exact.routing) : floodStorageM3)
   const periodsTitle = `${sec(3)} 確率年ごとの放流量`
   const { levels } = drawings
   const topWidthM = structureResult?.topWidthM ?? 0
@@ -342,6 +342,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           <KVRow label="許容放流量 Qa (m³/s)" value={`${f3(basic.allowableDischargeM3s)}${extraPeriods.map((x) => `　　1/${x.returnPeriodYears} 年確率 ${f3(x.allowableM3s)}`).join('')}`} />
           <KVRow label="洪水到達時間 tc (min)" value={f1(hydrologyInput.concentrationTimeMin)} last />
         </View>
+        {region && customRainfallWarnings(region).map((w) => <Text key={w} style={styles.calcLine}>※ 要確認：{w}</Text>)}
       </Page>
 
       {/* ============ 2章 流域 ============ */}
@@ -402,7 +403,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
 
         {general && exact ? (
           <ExactStorageBody general={general} exact={exact}
-            allowableDischargeM3s={basic.allowableDischargeM3s} rainRef={refOf('rain')} appendixRef={refOf('pond')} />
+            allowableDischargeM3s={basic.allowableDischargeM3s} rainRef={refOf('rain')} appendixRef={refOf('pond')} periodsNo={sec(3)} />
         ) : general && plan1 ? <Plan1StorageBody general={general} plan1={plan1} /> : (
           <>
             <Text style={styles.clause}>3) 必要調節容量</Text>
@@ -465,7 +466,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
 
         {!exact && <Text style={styles.clause}>1) 流入量曲線（ハイドログラフ）</Text>}
         {general && exact ? (
-          <ExactCharts general={general} exact={exact} allowableDischargeM3s={basic.allowableDischargeM3s} waterDepthM={structureInput.waterDepthM} />
+          <ExactCharts exact={exact} allowableDischargeM3s={basic.allowableDischargeM3s} waterDepthM={structureInput.waterDepthM} />
         ) : curveRows.length > 0 ? (
           <>
             <XYChart
@@ -741,7 +742,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           {plan1 ? <ItemRow item="1ha当たりの必要洪水調節容量" unit="m³/ha" value={fi(plan1.area.rate)} note="手引 図4-1" />
             : <ItemRow item={exact ? '最高水位となる時刻' : '臨界継続時間'} unit="min" value={hydrologyResult ? String(hydrologyResult.criticalDurationMin) : '－'} />}
           <ItemRow item="必要貯留量 V（堆砂量を含む）" unit="m³" value={hydrologyResult ? fi(hydrologyResult.requiredStorageM3) : '－'}
-            note={planStorageM3 < floodStorageM3 ? `n 年確率の容量で決まる（${floodNo}）` : ''} />
+            note={exact && planStorageM3 < floodStorageM3 ? `1/${exact.governing.returnPeriodYears} 年確率の容量で決まる（${sec(3)}）` : planStorageM3 < floodStorageM3 ? `n 年確率の容量で決まる（${floodNo}）` : ''} />
           {design && <ItemRow item="　うち設計堆砂量 Vs" unit="m³" value={fi(design.sedimentM3)} />}
           <ItemRow item="断面形状" unit="－" value={shapeLabel} />
           {irregular ? (
@@ -834,7 +835,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         ]}
         checks={[
           ['貯留容量', structureResult ? (structureResult.isCapacityOk ? 'OK' : 'NG') : '－'],
-          ...(exact && exact.orifices.length > 0 ? [['最高水位', exact.highWaterDepthM <= structureInput.waterDepthM + 0.005 ? 'OK' : 'NG'] as [string, string]] : []),
+          ...(exact && exact.orifices.length > 0 ? [['最高水位', exact.governing.highWaterDepthM <= structureInput.waterDepthM + 0.005 ? 'OK' : 'NG'] as [string, string]] : []),
           ...(release ? [['最高水位', release.checks.every((c) => c.levelOk) ? 'OK' : 'NG'] as [string, string]] : []),
           ['放流量', dischargeResult ? (dischargeResult.isDischargeOk ? 'OK' : 'NG') : '－'],
           ...(fr ? [['天端高', structureInput.freeboardM >= fr.requiredFreeboardM - 1e-9 ? 'OK' : 'NG'] as [string, string]] : []),
@@ -845,7 +846,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         ]}
         structure={structureInput} levels={levels}
         chart={(width) => general && exact
-          ? <ExactMiniCharts general={general} exact={exact} waterDepthM={structureInput.waterDepthM} width={width} />
+          ? <ExactMiniCharts exact={exact} waterDepthM={structureInput.waterDepthM} width={width} />
           : curveRows.length > 0 && !plan1 ? (
             <XYChart width={width} height={250} xMax={tMax} xStep={tMax / 3} xLabel="継続時間 t (min)" yLabel="必要調節容量 V (m³)" yFmt={(v) => Math.round(v).toLocaleString()}
               series={[{ label: 'V(t)', points: curveRows.map(({ t, v }) => ({ x: t, y: v })) }]} legendPos="tl" />

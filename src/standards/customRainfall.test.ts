@@ -68,4 +68,12 @@ describe('手入力の降雨強度式', () => {
     })
     expect(run([row(30, 741, 0.6, 1.1)])).toEqual(run([]))
   })
+
+  it('余水吐に使わない150年の式では、100年の表の注意を残す', () => {
+    const notes = (rows: CustomRainfallRow[]) => effectiveRegion(basic(rows, 'tochigi', 'kamikawachi'))!.notes
+    expect(notes([])).toHaveLength(1)
+    expect(notes([row(150, 12000, 1, 40)])).toHaveLength(1)
+    expect(notes([row(100, 12000, 1, 40)])).toEqual([])
+    expect(notes([row(200, 12000, 1, 40)])).toEqual([])
+  })
 })

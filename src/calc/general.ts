@@ -82,7 +82,7 @@ export interface ExactResult {
   durationHours: number           // 降雨継続時間
   routing: RoutingResult
   sedimentDepthM: number          // 池底から堆砂面（オリフィス敷高）まで
-  highWaterDepthM: number         // 池底から最高水位まで
+  highWaterDepthM: number         // 池底から最高水位まで（計画確率年）
   peakInflowM3s: number           // 調整池への最大流入量（浸透施設とオンサイト貯留施設の効果を見込んだ値）
   infiltration: InfiltrationEffect | null
   onsite: OnsiteEffect | null
@@ -90,6 +90,7 @@ export interface ExactResult {
   directFlows: number[]           // 調整池へ直接流入する区域の流出量
   periods: PeriodResult[]         // 判定した確率年（長い順）。先頭は計画確率年
   middle: PeriodResult[]          // 第10条の間の確率年（長い順）。許容値は開発前のピーク流量
+  governing: PeriodResult         // 貯留量が最も大きい確率年。洪水調節容量と最高水位の判定に使う（通常は計画確率年）
 }
 
 export interface InfiltrationZone {
@@ -161,7 +162,8 @@ export const defaultGeneralInput = (): GeneralInput => ({
   gravel: defaultGravelInput(),
 })
 
-const storageOf = (r: RoutingResult) => Math.max(0, Math.ceil(r.maxVolumeM3 - 1e-6))
+export const storageOf = (r: RoutingResult) => Math.max(0, Math.ceil(r.maxVolumeM3 - 1e-6))
+const maxStorageOf = (routings: RoutingResult[]) => Math.max(...routings.map(storageOf))
 
 // 集水区域。浸透施設があるときは、処理区域と無処理区域に分けて流量を求める
 interface Zone { areaHa: number; runoff: number; infiltration: InfiltrationResult | null }
@@ -184,7 +186,9 @@ function resolvePeriods(
   for (const x of inputs) {
     const name = `1/${x.returnPeriodYears} 年確率`
     const coeff = rainfall[x.returnPeriodYears]
-    if (x.returnPeriodYears >= planYears || !coeff) {
+    if (!coeff) {
+      warnings.push(`${name}の降雨強度式がないため、確率年ごとの判定に含めていません。`)
+    } else if (x.returnPeriodYears >= planYears) {
       warnings.push(`${name}は計画確率年（1/${planYears} 年）より短くないため、確率年ごとの判定に含めていません。`)
     } else if (periods.some((y) => y.returnPeriodYears === x.returnPeriodYears)) {
       warnings.push(`${name}が重複しています。先に入力した許容放流量で判定しています。`)
@@ -369,21 +373,22 @@ function calcExact(p: ExactParams): ExactResult {
     concentrationTimeMin: tc, rain, flows, directFlows: direct.flows, orificeWarnings,
     peakInflowM3s: pond.peaks[0], orifices: pond.orifices, autoSized: pond.autoSized, routing: pond.routings[0],
     sedimentDepthM, highWaterDepthM, periods: results.slice(0, p.periods.length), middle: results.slice(p.periods.length),
+    governing: results.reduce((m, x) => (storageOf(x.routing) > storageOf(m.routing) ? x : m)),
     upperAuto: pond.upperAuto, durationHours: p.durationHours,
     infiltration: zones.length > 0 ? {
       zones,
-      floodStorageWithoutM3: storageOf(solve(storms.map((s) => hydro(s.rain.map((r) => calcPeakFlow(runoff, r, areaHa))))).routings[0]),
-      floodStorageWithM3: storageOf(infiltrationOnly.routings[0]),
+      floodStorageWithoutM3: maxStorageOf(solve(storms.map((s) => hydro(s.rain.map((r) => calcPeakFlow(runoff, r, areaHa))))).routings),
+      floodStorageWithM3: maxStorageOf(infiltrationOnly.routings),
     } : null,
     onsite: onsiteDesign ? {
       design: onsiteDesign,
       peakInflowWithoutM3s: withoutOnsite.peaks[0],
-      floodStorageWithoutM3: storageOf(withoutOnsite.routings[0]),
+      floodStorageWithoutM3: maxStorageOf(withoutOnsite.routings),
     } : null,
     gravel: gravelDesign && gravelRunoff ? {
       design: gravelDesign, flows: gravelRunoff.flows,
       peakInflowWithoutM3s: withoutGravel.peaks[0],
-      floodStorageWithoutM3: storageOf(withoutGravel.routings[0]),
+      floodStorageWithoutM3: maxStorageOf(withoutGravel.routings),
     } : null,
   }
 }
@@ -547,7 +552,7 @@ export function calcGeneral(p: {
   }) : null
   const flood = exact || plan1 ? {
     ...simplified,
-    requiredStorageM3: exact ? storageOf(exact.routing) : plan1!.floodStorageM3,
+    requiredStorageM3: exact ? storageOf(exact.governing.routing) : plan1!.floodStorageM3,
     criticalDurationMin: exact ? Math.round(exact.routing.maxTimeMin) : 0,
     rainfallIntensityMmhr: calcRainfallIntensity(p.concentrationTimeMin, coeff),
   } : simplified
@@ -598,8 +603,12 @@ export function calcGeneral(p: {
   if (exact) {
     warnings.push(...(zones?.warnings ?? []), ...(exact.onsite?.design.warnings ?? []), ...(exact.gravel?.design.warnings ?? []))
     if (!article10 && p.concentrationTimeMin < 10) warnings.push('洪水到達時間が 10 分未満です。手引の解説では 10 分を最小値としています。')
-    if (exact.highWaterDepthM > p.structure.waterDepthM + 0.005) {
-      warnings.push(`最高水位（池底から ${exact.highWaterDepthM.toFixed(2)} m）が設計水深 ${p.structure.waterDepthM.toFixed(2)} m を超えています。③構造設計で池の寸法を見直してください。必要貯留量は池の寸法に応じて再計算されます。`)
+    const { governing } = exact
+    if (governing.returnPeriodYears !== p.returnPeriod) {
+      warnings.push(`1/${governing.returnPeriodYears} 年確率の貯留量 ${storageOf(governing.routing).toLocaleString()} m³ が、計画確率年（1/${p.returnPeriod} 年）の ${storageOf(exact.routing).toLocaleString()} m³ より大きいため、必要貯留量と最高水位は 1/${governing.returnPeriodYears} 年確率の値で決めています。降雨強度式と許容放流量を確認してください。`)
+    }
+    if (governing.highWaterDepthM > p.structure.waterDepthM + 0.005) {
+      warnings.push(`最高水位（池底から ${governing.highWaterDepthM.toFixed(2)} m）が設計水深 ${p.structure.waterDepthM.toFixed(2)} m を超えています。③構造設計で池の寸法を見直してください。必要貯留量は池の寸法に応じて再計算されます。`)
     }
     warnings.push(...extra.warnings, ...exact.orificeWarnings)
     if (exact.orifices.length > 0 && exact.routing.maxOutflowM3s > allowableM3s + 1e-9) {
