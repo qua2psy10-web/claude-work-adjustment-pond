@@ -118,6 +118,11 @@ export interface GravelEffect {
   floodStorageWithoutM3: number
 }
 
+// 出典をつけた余水吐の計算
+export interface SpillwayCase extends SpillwayResult { source: string }
+
+const largerSpillway = (cases: SpillwayCase[]) => cases.reduce((a, b) => (b.dischargeM3s > a.dischargeM3s ? b : a))
+
 export interface GeneralResult {
   basinAreaHa: number
   runoffRaw: number               // 上限を適用する前の合成流出係数
@@ -131,8 +136,8 @@ export interface GeneralResult {
   sedimentAreaHa: number
   sedimentM3: number
   requiredStorageM3: number       // 洪水調節容量 + 堆砂量
-  spillway: SpillwayResult | null
-  spillwayAlternative: SpillwayResult | null   // 県の資料にある、もう一方の規模での計算
+  spillway: SpillwayResult | null              // 判定に使う余水吐の計算。規模が2つある場合は大きいほう
+  spillwayCases: SpillwayCase[]                // 県の資料で規模が食い違う場合の、両方の計算。1つの場合は空
   requiredFreeboardM: number
   exact: ExactResult | null
   article10: Article10Plan | null
@@ -563,9 +568,13 @@ export function calcGeneral(p: {
     widthM: input.spillwayWidthM, coeff: standard.spillwayCoeff,
   })
   const dam = input.pondType !== 'excavated'
-  const spillway = dam ? spillwayFor({ returnPeriod: standard.spillwayReturnPeriod(areas[0]), factor: SPILLWAY_FACTOR }) : null
+  const base = dam ? spillwayFor({ returnPeriod: standard.spillwayReturnPeriod(areas[0]), factor: SPILLWAY_FACTOR }) : null
   const alternative = dam ? standard.spillwayAlternative?.(areas[0]) : null
-  const spillwayAlternative = alternative ? spillwayFor(alternative) : null
+  const spillwayCases: SpillwayCase[] = base && alternative ? [
+    { ...base, source: alternative.baseSource },
+    { ...spillwayFor({ returnPeriod: alternative.returnPeriod, factor: alternative.factor }), source: alternative.source },
+  ] : []
+  const spillway = spillwayCases.length > 0 ? largerSpillway(spillwayCases) : base
 
   const warnings: string[] = []
   if (!plan1 && p.returnPeriod < standard.standardReturnPeriod) {
@@ -631,9 +640,9 @@ export function calcGeneral(p: {
     if (input.preConcentrationTimeMin < p.concentrationTimeMin) warnings.push('開発前の到達時間が開発後より短くなっています。通常は開発前のほうが長くなります。')
     if (p.input.infiltration.enabled || p.input.onsite.enabled || p.input.gravel.enabled) warnings.push('第10条の計算では、浸透施設や貯留施設の効果を見込みません。')
   }
-  if (spillway && spillwayAlternative) {
-    const { returnPeriod, factor, dischargeM3s, headM } = spillwayAlternative
-    warnings.push(`余水吐の規模は技術基準第21条（1/${spillway.returnPeriod} 年 × ${spillway.factor}）による。設計の手引きの計画諸元一覧表には 1/${returnPeriod} 年 × ${factor} とあり、この場合は設計流量 ${dischargeM3s.toFixed(3)} m³/s、越流水深 ${headM.toFixed(2)} m となる。どちらによるかを県に確認すること。`)
+  if (spillway && spillwayCases.length > 0) {
+    const list = spillwayCases.map((c) => `${c.source}（1/${c.returnPeriod} 年 × ${c.factor}）では ${c.dischargeM3s.toFixed(3)} m³/s、越流水深 ${c.headM.toFixed(2)} m`).join('、')
+    warnings.push(`余水吐の規模は、県の資料により異なる。${list}となる。本計算では、大きいほうの 1/${spillway.returnPeriod} 年 × ${spillway.factor} で設計し、判定した。どちらによるかは県に確認すること。`)
   }
   warnings.push(...(standard.advice?.({ developedHa: areas[0], areaHa: area, allowableM3s: p.allowableDischargeM3s, pondType: input.pondType, article10: article10 !== null }) ?? []))
 
@@ -646,7 +655,7 @@ export function calcGeneral(p: {
       sediment, sedimentYears: years, sedimentAreaHa: sedimentArea, sedimentM3,
       requiredStorageM3: flood.requiredStorageM3 + sedimentM3,
       spillway,
-      spillwayAlternative,
+      spillwayCases,
       exact,
       article10,
       plan1,
@@ -694,27 +703,23 @@ function checkFillSlope(standard: GeneralStandard, materials: FillMaterial[], ma
 // 余裕高・のり面勾配を基準と比較する。県の規定を確認できていない項目は OK とせず「未確認」、数値の規定がない項目は「規定なし」とする
 export function checkGeneral(
   standard: GeneralStandard, pondType: DamType, structure: StructureInput, requiredFreeboardM: number,
-  p: { fillMaterial?: string; alternative?: { returnPeriod: number; factor: number; headM: number } | null } = {},
+  p: { fillMaterial?: string; spillwayCases?: SpillwayCase[] } = {},
 ): GeneralChecks {
   const enough = structure.freeboardM >= requiredFreeboardM - EPS
   const required = `${requiredFreeboardM.toFixed(2)} m 以上`
   const freeboardRule = standard.freeboardRule[pondType]
   const freeboardNote = standard.freeboardNote[pondType]
   const actual = `余裕高 ${structure.freeboardM.toFixed(2)} m`
-  const alternativeM = p.alternative ? p.alternative.headM + standard.freeboardDamM : 0
+  const cases = p.spillwayCases ?? []
+  const caseNote = cases.length === 0 ? '' : `。${cases.map((c) => `${c.source}の規模（1/${c.returnPeriod} 年 × ${c.factor}）では ${(c.headM + standard.freeboardDamM).toFixed(2)} m 以上`).join('、')}。大きいほうで判定`
   let freeboard: StandardCheck
   if (freeboardRule !== 'confirmed') {
     freeboard = {
       status: freeboardRule === 'none' ? 'none' : 'unconfirmed', required: `参考 ${required}`,
       note: `${freeboardNote}に照らすと${enough ? '満足' : '不足'}（${actual}）`,
     }
-  } else if (enough && p.alternative && structure.freeboardM < alternativeM - EPS) {
-    freeboard = {
-      status: 'unconfirmed', required,
-      note: `${actual}。第21条は満たすが、設計の手引きの一覧表の規模（1/${p.alternative.returnPeriod} 年 × ${p.alternative.factor}）では ${alternativeM.toFixed(2)} m 以上必要`,
-    }
   } else {
-    freeboard = { status: enough ? 'ok' : 'ng', required, note: freeboardNote ? `${freeboardNote}。${actual}` : actual }
+    freeboard = { status: enough ? 'ok' : 'ng', required, note: `${freeboardNote ? `${freeboardNote}。` : ''}${actual}${caseNote}` }
   }
 
   const rule = standard.slope[pondType]
