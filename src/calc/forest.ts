@@ -1,6 +1,7 @@
 import {
   calcPeakFlow, calcRainfallIntensity, calcSimplifiedStorage, MAX_DURATION_MIN, UNCONVERGED_WARNING,
 } from './hydrology'
+import { calcChannels, MIN_CHANNELS, type ChannelInput, type ChannelSurvey } from './channel'
 import type { RainfallCoefficients } from '../standards/rainfall'
 import type { DischargeInput, StructureInput } from '../types'
 import type { DischargeCalcResult } from './discharge'
@@ -23,6 +24,8 @@ export interface ForestInput {
   downstreamCapacityM3s: number   // 安全に流下できるピーク流量
   downstreamAreaHa: number        // 地点の集水面積
   downstreamRunoffC: number       // 地点の集水区域の開発前流出係数
+  channels: ChannelInput[]        // 下流水路の流下能力計算表（栃木県）
+  riverSpecific: number           // 流末の放流河川の比流量 (m³/s/km²)。0 = 未入力
   agreedDischargeM3s: number      // 河川等管理者との協議値（0 = なし）
   floodPoints: FloodPointInput[]  // 水害の防止（計画確率年及び n 年確率）で調べる下流の地点
   developmentAreaHa: number       // 開発行為に係る区域面積（0 = 集水区域全体）
@@ -41,6 +44,7 @@ export interface ForestResult {
   peakBeforeM3s: number
   peakDesignM3s: number
   downstreamAllowableM3s: number | null
+  channels: ChannelSurvey | null  // 下流水路の流下能力計算表。入力がなければ null
   allowableDischargeM3s: number
   allowableBasis: string
   rcMmhr: number
@@ -74,6 +78,7 @@ export function defaultForestInput(): ForestInput {
     areas: { before: zero(), during: zero(), after: zero() },
     coefficients: defaultForestCoefficients('mid'),
     downstreamCapacityM3s: 0, downstreamAreaHa: 0, downstreamRunoffC: 0,
+    channels: [], riverSpecific: 0,
     agreedDischargeM3s: 0, floodPoints: [],
     developmentAreaHa: 0, sedimentRate: 400, sedimentYears: 1,
     damType: 'excavated', spillwayWidthM: 3,
@@ -120,6 +125,8 @@ export function calcForest(
   if (!hasDownstream && downstream.some((v) => v > 0)) {
     errors.push(byArea ? '下流地点の流下能力と集水面積は両方とも入力してください。' : '下流地点の流下能力・集水面積・流出係数は3項目とも入力してください。')
   }
+  const channels = rules.channelSurvey ? calcChannels(input.channels, input.riverSpecific, area) : { survey: null, errors: [] }
+  errors.push(...channels.errors)
   if (input.damType !== 'excavated' && input.spillwayWidthM <= 0) {
     errors.push('余水吐の越流幅を入力してください。')
   }
@@ -147,6 +154,8 @@ export function calcForest(
     : null
   const candidates = [{ q: peakBefore, basis: '開発前ピーク流量' }]
   if (downstreamQ !== null) candidates.push({ q: downstreamQ, basis: '下流の流下能力' })
+  const { survey } = channels
+  if (survey) candidates.push({ q: (survey.specific * area) / 100, basis: `下流の比流量（${survey.governing?.name ?? '放流河川'}）` })
   if (input.agreedDischargeM3s > 0) candidates.push({ q: input.agreedDischargeM3s, basis: '管理者との協議値' })
   for (const p of flood.points.filter(isSelected)) candidates.push({ q: p.planAllowableM3s, basis: `水害の防止（${p.name}）` })
   const allowable = candidates.reduce((m, x) => (x.q < m.q ? x : m))
@@ -173,6 +182,9 @@ export function calcForest(
   }
 
   const warnings: string[] = [...flood.warnings, ...rules.advice(input.damType, sedimentArea, spillwayYears)]
+  if (survey && survey.points.length < MIN_CHANNELS) {
+    warnings.push(`手引は、下流水路の排水能力が変わる地点を ${MIN_CHANNELS} 箇所以上調べるよう求めている。流下能力計算表の地点は ${survey.points.length} 箇所である。`)
+  }
   if ((needsControl && storage.durationMin >= MAX_DURATION_MIN) || conditions.slice(1).some((c) => c.durationMin >= MAX_DURATION_MIN)) {
     warnings.push(UNCONVERGED_WARNING)
   }
@@ -188,7 +200,7 @@ export function calcForest(
     result: {
       basinAreaHa: area, runoff, designRunoff: f, concentrationTimeMin: tc, intensityMmhr: r,
       peakBeforeM3s: peakBefore, peakDesignM3s: peakDesign,
-      downstreamAllowableM3s: downstreamQ,
+      downstreamAllowableM3s: downstreamQ, channels: survey,
       allowableDischargeM3s: allowable.q, allowableBasis: allowable.basis,
       rcMmhr: rc, planStorageM3: planStorage, floodStorageM3: floodStorage, criticalDurationMin: storage.durationMin,
       criticalIntensityMmhr: calcRainfallIntensity(storage.durationMin, coeff),

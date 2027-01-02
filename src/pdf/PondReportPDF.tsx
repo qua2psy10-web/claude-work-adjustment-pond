@@ -18,7 +18,7 @@ import type { ProjectDrawings } from '../drawings'
 import { XYChart } from './charts'
 import { StageCurvePage, StageVolumeTable, SummaryPage } from './SummarySections'
 import { DrawingPages, DrawingPdf } from './DrawingPages'
-import { FLOOD_TITLE, ForestBasinPage, ForestFloodPage, ForestSpillwaySection, ReleaseSection } from './ForestSections'
+import { CHANNEL_TITLE, ChannelPage, floodTitle, ForestBasinPage, ForestFloodPage, ForestSpillwaySection, ReleaseSection } from './ForestSections'
 import { GeneralBasinPage, GeneralStructureSection } from './GeneralSections'
 import { ORIFICE_SHAPE_LABELS, orificeSize } from '../calc/orifice'
 import { Plan1DischargeSection, Plan1StorageBody } from './Plan1Sections'
@@ -193,9 +193,11 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
   const onsite = exact?.onsite ?? null
   const gravel = exact?.gravel ?? null
   // 浸透施設・オンサイト貯留施設・砕石空隙貯留浸透施設を見込む場合は、それぞれの節（1ページ）が 2.1 の後に加わる
-  const flood = fr?.flood ?? null                    // 水害の防止（2.2 の1ページが加わる）
+  const channels = fr?.channels ?? null              // 下流水路の流下能力（2.2 の1ページが加わる）
+  const flood = fr?.flood ?? null                    // 水害の防止（その次の1ページが加わる）
+  const floodNo = channels ? '2.3' : '2.2'
   const release = dischargeResult?.release ?? null
-  const extra = (design ? 1 : 0) + (flood ? 1 : 0) + (article10 ? 1 : 0) + (infiltration ? 1 : 0) + (onsite ? 1 : 0) + (gravel ? 1 : 0)
+  const extra = (design ? 1 : 0) + (channels ? 1 : 0) + (flood ? 1 : 0) + (article10 ? 1 : 0) + (infiltration ? 1 : 0) + (onsite ? 1 : 0) + (gravel ? 1 : 0)
   const basinTitle = fr ? '2.1 流域条件及び許容放流量' : '2.1 流域条件及び設計堆砂量'
   const sec = (n: number) => `2.${n + extra}`
   const chartTitle = `${sec(2)} ${exact ? 'ハイエトグラフ、ハイドログラフ及び水位・貯留量曲線' : 'ハイドログラフ及び貯留量曲線'}`
@@ -288,7 +290,8 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
         <View style={styles.tocRow}><Text style={styles.tocSection}>1.2 基本条件</Text><Text style={styles.tocPage}>1</Text></View>
         <View style={styles.tocRow}><Text style={styles.tocChapter}>2章 流域</Text><Text style={styles.tocPage}>2</Text></View>
         {design && <View style={styles.tocRow}><Text style={styles.tocSection}>{basinTitle}</Text><Text style={styles.tocPage}>2</Text></View>}
-        {flood && <View style={styles.tocRow}><Text style={styles.tocSection}>{FLOOD_TITLE}</Text><Text style={styles.tocPage}>3</Text></View>}
+        {channels && <View style={styles.tocRow}><Text style={styles.tocSection}>{CHANNEL_TITLE}</Text><Text style={styles.tocPage}>3</Text></View>}
+        {flood && <View style={styles.tocRow}><Text style={styles.tocSection}>{floodTitle(floodNo)}</Text><Text style={styles.tocPage}>{channels ? 4 : 3}</Text></View>}
         {article10 && <View style={styles.tocRow}><Text style={styles.tocSection}>{ARTICLE10_TITLE}</Text><Text style={styles.tocPage}>3</Text></View>}
         {infiltration && <View style={styles.tocRow}><Text style={styles.tocSection}>2.2 浸透施設</Text><Text style={styles.tocPage}>3</Text></View>}
         {exact && onsite && <View style={styles.tocRow}><Text style={styles.tocSection}>2.{onsiteSection(exact)} オンサイト貯留施設</Text><Text style={styles.tocPage}>{onsiteSection(exact) + 1}</Text></View>}
@@ -342,8 +345,9 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
       </Page>
 
       {/* ============ 2章 流域 ============ */}
-      {forest && <ForestBasinPage forest={forest} notes={[...(region?.notes ?? []), ...forestStandard.notes]} byArea={forestStandard.rules.downstreamByArea} pageNo={2} />}
-      {forest && flood && <ForestFloodPage forest={forest} flood={flood} planYears={basic.returnPeriodYears} pageNo={3} />}
+      {forest && <ForestBasinPage forest={forest} notes={[...(region?.notes ?? []), ...forestStandard.notes]} byArea={forestStandard.rules.downstreamByArea} floodNo={floodNo} pageNo={2} />}
+      {channels && <ChannelPage survey={channels} areaHa={basic.basinAreaHa} pageNo={3} />}
+      {forest && flood && <ForestFloodPage forest={forest} flood={flood} planYears={basic.returnPeriodYears} no={floodNo} pageNo={channels ? 4 : 3} />}
       {general && (
         <GeneralBasinPage general={general} standard={generalStandard}
           allowableDischargeM3s={basic.allowableDischargeM3s} pageNo={2} />
@@ -435,7 +439,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
                 </Text>
                 <Text style={styles.calcLine}>
                   {extraPeriods.length > 0 && !exact
-                    ? `∴ 洪水調節容量 Vf = ${fi(floodStorageM3)} (m³)　（1/${basic.returnPeriodYears} 年確率 ${fi(planStorageM3)} (m³) と n 年確率の大きい値。2.2 による）`
+                    ? `∴ 洪水調節容量 Vf = ${fi(floodStorageM3)} (m³)　（1/${basic.returnPeriodYears} 年確率 ${fi(planStorageM3)} (m³) と n 年確率の大きい値。${floodNo} による）`
                     : `∴ 洪水調節容量 Vf = ${fi(floodStorageM3)} (m³)`}
                 </Text>
                 {design && (
@@ -737,7 +741,7 @@ export function PondReportPDF({ state, forest, general, hydrologyResult, structu
           {plan1 ? <ItemRow item="1ha当たりの必要洪水調節容量" unit="m³/ha" value={fi(plan1.area.rate)} note="手引 図4-1" />
             : <ItemRow item={exact ? '最高水位となる時刻' : '臨界継続時間'} unit="min" value={hydrologyResult ? String(hydrologyResult.criticalDurationMin) : '－'} />}
           <ItemRow item="必要貯留量 V（堆砂量を含む）" unit="m³" value={hydrologyResult ? fi(hydrologyResult.requiredStorageM3) : '－'}
-            note={planStorageM3 < floodStorageM3 ? 'n 年確率の容量で決まる（2.2）' : ''} />
+            note={planStorageM3 < floodStorageM3 ? `n 年確率の容量で決まる（${floodNo}）` : ''} />
           {design && <ItemRow item="　うち設計堆砂量 Vs" unit="m³" value={fi(design.sedimentM3)} />}
           <ItemRow item="断面形状" unit="－" value={shapeLabel} />
           {irregular ? (

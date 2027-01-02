@@ -550,3 +550,21 @@ it('栃木県では、調整池計画諸元一覧表の画面が加わる', () =
   change(screen.getByLabelText('調整池の名称'), '1号調整池')
   expect((screen.getByLabelText('調整池の名称') as HTMLInputElement).value).toBe('1号調整池')
 })
+
+it('栃木県では、下流水路の断面から流下能力と比流量を計算する', () => {
+  render(<App />)
+  expect(screen.queryByText(/流下能力計算表/)).toBeNull()
+  change(screen.getByDisplayValue('茨城県'), 'tochigi')
+  change(screen.getByLabelText('開発前 林地 面積'), '4')
+  change(screen.getByLabelText('開発中 裸地 面積'), '4')
+  change(screen.getByLabelText('開発後 裸地 面積'), '4')
+  fireEvent.click(screen.getByText('＋ 調査地点を追加'))
+  expect(screen.getByText(/水路1: 底幅・高さ・水路の勾配・粗度係数・集水区域面積を入力/)).toBeTruthy()
+  for (const [label, v] of [['底幅 (m)', '1'], ['高さ (m)', '1'], ['水路の勾配 1/n の n', '100'], ['粗度係数', '0.015'], ['集水区域面積 (ha)', '100']]) {
+    change(screen.getByLabelText(`水路1 ${label}`), v)
+  }
+  expect(screen.getByText(/流下能力 2.43\d m³\/s、比流量 2.43\d m³\/s\/km²/)).toBeTruthy()
+  expect(screen.getByText(/（下流の比流量（水路1）による）/)).toBeTruthy()
+  fireEvent.click(screen.getByLabelText('水路1 削除'))
+  expect(screen.getByText(/（開発前ピーク流量による）/)).toBeTruthy()
+})
