@@ -2,7 +2,7 @@ import { Page, Text, View } from '@react-pdf/renderer'
 import type { ReactNode } from 'react'
 import { OVER_72_HOURS, type Article10Plan } from '../calc/article10'
 import type { ExactResult } from '../calc/general'
-import { Grid } from './ExactSections'
+import { Grid, SplitGrid } from './ExactSections'
 import { PageChrome, styles } from './PondReportPDF'
 
 const f2 = (n: number) => n.toFixed(2)
@@ -27,7 +27,7 @@ export function Article10Page({ plan: p, exact, pageNo }: { plan: Article10Plan;
         <L>合理式　Q0 = 1/360 ・ f0 ・ r0 ・ A</L>
         <L>開発前の流出係数 f0 = {f2(p.preRunoff)}　　開発前の洪水到達時間 = {p.preTimeMin} (min)　　A = {f3(p.areaHa)} (ha)</L>
       </Lines>
-      <Grid heads={['確率年', '降雨強度式\nr = a / (t^n + b)', '降雨強度 r0\n(mm/hr)', '開発前のピーク流量 Q0\n(m³/s)']} weights={[0.7, 2.2, 1.2, 1.6]}
+      <SplitGrid maxRows={13} heads={['確率年', '降雨強度式\nr = a / (t^n + b)', '降雨強度 r0\n(mm/hr)', '開発前 Q0\n(m³/s)']} weights={[0.9, 2.4, 1.2, 1.2]}
         rows={p.years.map((y) => [`1/${y.returnPeriodYears} 年`, `a=${y.coeff.a} b=${y.coeff.b} n=${y.coeff.n.toFixed(4)}`, f2(y.intensityMmhr), f3(y.peakM3s)])} />
 
       <Text style={styles.clause}>2) 確率年ごとの許容放流量</Text>
@@ -83,7 +83,7 @@ export function MiddleYears({ exact }: { exact: ExactResult }) {
   return (
     <>
       <Text style={styles.clause}>3) 間の確率年の確認（第10条の解説(6)）</Text>
-      <Grid heads={['確率年', '最大放流量 Qo (m³/s)', '開発前のピーク流量 Q0 (m³/s)', '最高水位 池底から (m)', '確認']} weights={[0.8, 1.4, 1.8, 1.5, 0.6]}
+      <SplitGrid maxRows={8} heads={['確率年', '最大放流量\nQo (m³/s)', '開発前 Q0\n(m³/s)', '最高水位\n池底から (m)', '確認']} weights={[0.9, 1.2, 1.1, 1.3, 0.8]}
         rows={[...exact.middle].reverse().map((x) => [
           `1/${x.returnPeriodYears} 年`, f3(x.routing.maxOutflowM3s), f3(x.allowableM3s), exact.orifices.length > 0 ? f2(x.highWaterDepthM) : '－', x.ok ? 'OK' : '超過',
         ])} />

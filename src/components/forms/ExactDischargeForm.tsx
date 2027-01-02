@@ -46,7 +46,8 @@ export function ExactDischargeForm({ value, exact, result, waterDepthM, allowabl
   const setUpper = (i: number, patch: Partial<UpperOrificeInput>) =>
     set({ upperOrifices: upper.map((u, j) => (j === i ? { ...u, ...patch } : u)) })
   const ok = result?.isDischargeOk ?? false
-  const depthOk = exact.highWaterDepthM <= waterDepthM + 0.005
+  const { governing } = exact
+  const depthOk = governing.highWaterDepthM <= waterDepthM + 0.005
   const multi = orifices.length > 1
   const usesCircle = value.orificeShape === 'circle' || upper.some((u) => u.shape === 'circle')
   const stages = orifices.flatMap((o): [string, string][] => {
@@ -62,7 +63,7 @@ export function ExactDischargeForm({ value, exact, result, waterDepthM, allowabl
     ['最大放流量', `${routing.maxOutflowM3s.toFixed(3)} m³/s`],
     ['許容放流量', `${Number(allowableDischargeM3s.toFixed(3))} m³/s`],
     ['設計堆砂面（池底から）', `${exact.sedimentDepthM.toFixed(2)} m`],
-    ['最高水位（池底から）', `${exact.highWaterDepthM.toFixed(2)} m`],
+    [`最高水位（${governing === periods[0] ? '' : `1/${governing.returnPeriodYears} 年、`}池底から）`, `${governing.highWaterDepthM.toFixed(2)} m`],
     ['設計水深', `${waterDepthM.toFixed(2)} m`],
   ]
 

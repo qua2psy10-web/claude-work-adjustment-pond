@@ -14,7 +14,7 @@ export function stageLevels({ structure, design, exact }: {
 }): StageLevel[] {
   const bed = design ? depthForVolume(structure, design.sedimentM3) : null
   // 厳密計算法では追跡計算の最高水位、簡便式では必要貯留量が収まる水位
-  const high = exact ? (exact.orifices.length > 0 ? exact.highWaterDepthM : null) : design ? depthForVolume(structure, design.requiredStorageM3) : null
+  const high = exact ? (exact.orifices.length > 0 ? exact.governing.highWaterDepthM : null) : design ? depthForVolume(structure, design.requiredStorageM3) : null
   return [
     { name: '天端', depthM: structure.waterDepthM + structure.freeboardM },
     { name: '設計水位', depthM: structure.waterDepthM },

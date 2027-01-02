@@ -1,6 +1,6 @@
 import { Page, Text, View } from '@react-pdf/renderer'
 import type { ReactNode } from 'react'
-import type { ExactResult, GeneralDesign, PeriodResult } from '../calc/general'
+import { storageOf, type ExactResult, type GeneralDesign, type PeriodResult } from '../calc/general'
 import { rainfallSteps, type RoutingRow } from '../calc/routing'
 import { calcPeakFlow } from '../calc/hydrology'
 import { ORIFICE_SHAPE_LABELS, orificeSize, stageDischarge, type PondOrifice } from '../calc/orifice'
@@ -38,11 +38,12 @@ export const onsiteSection = (exact: ExactResult) => (exact.infiltration ? 3 : 2
 export const gravelSection = (exact: ExactResult) => onsiteSection(exact) + (exact.onsite ? 1 : 0)
 
 // 必要調節容量（貯留追跡計算）の計算条件と結果
-export function ExactStorageBody({ general, exact, allowableDischargeM3s, rainRef, appendixRef }: {
-  general: GeneralDesign; exact: ExactResult; allowableDischargeM3s: number; rainRef: string; appendixRef: string
+export function ExactStorageBody({ general, exact, allowableDischargeM3s, rainRef, appendixRef, periodsNo }: {
+  general: GeneralDesign; exact: ExactResult; allowableDischargeM3s: number; rainRef: string; appendixRef: string; periodsNo: string
 }) {
   const { result: r } = general
-  const { routing, rain, concentrationTimeMin: tc } = exact
+  const { routing, rain, concentrationTimeMin: tc, governing } = exact
+  const byPlan = governing === exact.periods[0]
   const total = rain.reduce((s, x) => s + (x * tc) / 60, 0)
   const via = [
     ...(exact.onsite ? [{ name: 'オンサイト貯留施設', section: onsiteSection(exact) }] : []),
@@ -86,9 +87,10 @@ export function ExactStorageBody({ general, exact, allowableDischargeM3s, rainRe
         ))}
         <ItemRow item="最高水深（敷高から）" unit="m" value={f3(routing.maxDepthM)} />
         <ItemRow item="最高水位となる時刻" unit="min" value={fi(routing.maxTimeMin)} />
-        <ItemRow item="洪水調節容量 Vf" unit="m³" value={r.floodStorageM3.toLocaleString()} note="貯留量の最大値" last />
+        <ItemRow item={byPlan ? '洪水調節容量 Vf' : '最大貯留量'} unit="m³" value={storageOf(routing).toLocaleString()} note={byPlan ? '貯留量の最大値' : `計画確率年（${periodName(exact.periods[0])}）`} last />
       </View>
       <Lines>
+        {!byPlan && <L>{periodName(governing)}確率の貯留量がこれより大きいため、洪水調節容量 Vf = {r.floodStorageM3.toLocaleString()} (m³) とする（{periodsNo} による）。</L>}
         <L>設計堆砂量 Vs = {r.sedimentM3.toLocaleString()} (m³)　（2.1 による）</L>
         <L>∴ 必要貯留量 V = Vf + Vs = {r.requiredStorageM3.toLocaleString()} (m³)</L>
       </Lines>
@@ -208,6 +210,17 @@ export function Grid({ heads, rows, weights }: { heads: string[]; rows: string[]
           {cells.map((c, i) => <Text key={i} style={[i < last ? styles.nCell : styles.nCellLast, { fontSize: 8, paddingVertical: 2 }, i === 0 ? { textAlign: 'left' } : {}, width(i)]}>{c}</Text>)}
         </View>
       ))}
+    </View>
+  )
+}
+
+// 行が多い表。maxRows を超えるときは、1ページに収まるよう左右2列に分ける
+export function SplitGrid({ maxRows, rows, ...rest }: { maxRows: number; heads: string[]; rows: string[][]; weights?: number[] }) {
+  if (rows.length <= maxRows) return <Grid rows={rows} {...rest} />
+  const half = Math.ceil(rows.length / 2)
+  return (
+    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+      {[rows.slice(0, half), rows.slice(half)].map((part, i) => <View key={i} style={{ flex: 1 }}><Grid rows={part} {...rest} /></View>)}
     </View>
   )
 }
@@ -377,12 +390,12 @@ export function GravelPage({ general, exact, pageNo, appendixRef }: {
 const timeAxis = ({ durationHours }: ExactResult) => ({ xMax: durationHours * 60 + 1440, xStep: durationHours > 24 ? 720 : 360 })
 
 // 雨量・流量・水位・貯留量の時間変化（水位は池底から）
-function timePanels(general: GeneralDesign, exact: ExactResult, waterDepthM: number) {
+function timePanels(exact: ExactResult, waterDepthM: number) {
   const { rain, routing, concentrationTimeMin: tc, sedimentDepthM: bed } = exact
   const pts = routing.rows.filter((r) => r.t <= timeAxis(exact).xMax)
   const peakAt = pts.reduce((a, b) => (b.inflowM3s > a.inflowM3s ? b : a)).t
   const maxRain = rain[rain.length - 1]
-  const vf = general.result.floodStorageM3
+  const vf = storageOf(routing)
   const rainPanel: TimePanel = {
     yLabel: '降雨強度 r (mm/hr)', yFmt: (v) => String(Math.round(v)), inverted: true,
     series: [{ label: 'r', points: [{ x: 0, y: 0 }, ...rain.flatMap((r, i) => [{ x: i * tc, y: r }, { x: (i + 1) * tc, y: r }]), { x: rain.length * tc, y: 0 }] }],
@@ -418,12 +431,12 @@ function timePanels(general: GeneralDesign, exact: ExactResult, waterDepthM: num
   return exact.orifices.length > 0 ? { rainPanel, flowPanel, levelPanel, volumePanel } : { rainPanel, flowPanel }
 }
 
-export function ExactCharts({ general, exact, allowableDischargeM3s, waterDepthM }: {
-  general: GeneralDesign; exact: ExactResult; allowableDischargeM3s: number; waterDepthM: number
+export function ExactCharts({ exact, allowableDischargeM3s, waterDepthM }: {
+  exact: ExactResult; allowableDischargeM3s: number; waterDepthM: number
 }) {
   return (
     <>
-      <TimePanels panels={Object.values(timePanels(general, exact, waterDepthM))} panelHeight={154} {...timeAxis(exact)} xLabel="時刻 t (min)" />
+      <TimePanels panels={Object.values(timePanels(exact, waterDepthM))} panelHeight={154} {...timeAxis(exact)} xLabel="時刻 t (min)" />
       <Text style={[styles.calcLine, { marginLeft: 14, marginTop: 4 }]}>
         最大放流量 {f3(exact.routing.maxOutflowM3s)} (m³/s)　　許容放流量 Qa = {f3(allowableDischargeM3s)} (m³/s)
       </Text>
@@ -432,10 +445,10 @@ export function ExactCharts({ general, exact, allowableDischargeM3s, waterDepthM
 }
 
 // まとめページ用の小さいグラフ（雨量・流量・水位）
-export function ExactMiniCharts({ general, exact, waterDepthM, width }: {
-  general: GeneralDesign; exact: ExactResult; waterDepthM: number; width: number
+export function ExactMiniCharts({ exact, waterDepthM, width }: {
+  exact: ExactResult; waterDepthM: number; width: number
 }) {
-  const { rainPanel, flowPanel, levelPanel } = timePanels(general, exact, waterDepthM)
+  const { rainPanel, flowPanel, levelPanel } = timePanels(exact, waterDepthM)
   const { xMax, xStep } = timeAxis(exact)
   return <TimePanels panels={[rainPanel, flowPanel, ...(levelPanel ? [levelPanel] : [])]} width={width} panelHeight={92} xMax={xMax} xStep={xStep * 2} xLabel="時刻 t (min)" />
 }
@@ -491,7 +504,7 @@ export function PeriodsPage({ exact, areaHa, title, pageNo, appendix }: {
           ? '∴ すべての確率年で、最大放流量は許容放流量以下である。'
           : `∴ ${failed.map(periodName).join('、')}確率の最大放流量が許容放流量を超過している。`}</L>
         {failed.length > 0 && <L>放流施設の見直しが必要である。</L>}
-        <L>最大貯留量は堆砂量を除く値である。必要貯留量は、最も大きい計画確率年（{periodName(periods[0])}）の値で決まる。</L>
+        <L>最大貯留量は堆砂量を除く値である。必要貯留量は、最も大きい{exact.governing === periods[0] ? `計画確率年（${periodName(periods[0])}）` : `${periodName(exact.governing)}確率（${storageOf(exact.governing.routing).toLocaleString()} m³）`}の値で決まる。</L>
       </Lines>
 
       <MiddleYears exact={exact} />
@@ -561,7 +574,8 @@ export function ExactDischargeSection({ exact, waterDepthM }: {
   const { routing } = periods[0]
   const o = orifices.length === 1 && orifices[0].shape === 'rect' ? orifices[0] : null   // 矩形1段
   const h = routing.maxDepthM
-  const depthOk = exact.highWaterDepthM <= waterDepthM + 0.005
+  const { governing } = exact
+  const depthOk = governing.highWaterDepthM <= waterDepthM + 0.005
   return (
     <>
       {o ? (
@@ -590,8 +604,8 @@ export function ExactDischargeSection({ exact, waterDepthM }: {
           <ItemRow key={x.returnPeriodYears} item={`放流量の判定${periods.length > 1 ? `（${periodName(x)}確率）` : ''}`} unit="－" value={x.ok ? 'OK' : 'NG'}
             note={`Qo = ${f3(x.routing.maxOutflowM3s)} ${x.ok ? '≤' : '>'} Qa = ${f3(x.allowableM3s)}`} />
         ))}
-        <ItemRow item="最高水位の判定（池底から）" unit="－" value={depthOk ? 'OK' : 'NG'}
-          note={`${f2(exact.highWaterDepthM)} m ${depthOk ? '≤' : '>'} 設計水深 ${f2(waterDepthM)} m`} last />
+        <ItemRow item={`最高水位の判定（${governing === periods[0] ? '' : `${periodName(governing)}、`}池底から）`} unit="－" value={depthOk ? 'OK' : 'NG'}
+          note={`${f2(governing.highWaterDepthM)} m ${depthOk ? '≤' : '>'} 設計水深 ${f2(waterDepthM)} m`} last />
       </View>
     </>
   )

@@ -55,8 +55,8 @@ export function effectiveRegion(b: RainfallChoice): EffectiveRegion | undefined 
     ...region,
     coefficients: { ...region.coefficients, ...custom },
     detailed: region.detailed && { ...region.detailed, ...custom },
-    // 地域の注意は、どれも100年の表について（余水吐に使う）。100年以上の式を入力すれば当たらない
-    notes: customYears.some((y) => y >= 100) ? [] : region.notes,
+    // 地域の注意は、どれも100年の表について（余水吐に使う）。余水吐に使う100年か200年の式を入力すれば当たらない
+    notes: customYears.some((y) => y === 100 || y === 200) ? [] : region.notes,
     customYears,
   }
 }

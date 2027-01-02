@@ -107,9 +107,15 @@ export function calcFloodPoints(
   // 放流量が最小の地点(j)と、それより短い確率年までしか流下できない地点(k)を選ぶ
   const targets = points.filter((p) => p.status === 'other' || p.status === 'required')
   if (targets.length > 0) {
-    const j = targets.reduce((m, p) => (p.planAllowableM3s < m.planAllowableM3s ? p : m))
+    // 到達時間が同じ地点は放流量が同じ値になる。入力の順番や計算の端数で結果が変わらないよう、
+    // 同じ値のときは条件の緩いほうを j とし、厳しいほうは k として両方の条件を課す
     const rank = (p: FloodPointResult) => (p.belowTable ? 0 : p.returnPeriodYears)
-    for (const p of targets) if (p !== j && p.status === 'other' && rank(p) < rank(j)) p.status = 'weaker'
+    const less = (a: number, b: number) => a < b * (1 - 1e-9)
+    const stricter = (a: FloodPointResult, b: FloodPointResult) => rank(a) < rank(b)
+      || (a.belowTable && b.belowTable && less(a.periodAllowableM3s, b.periodAllowableM3s))
+    const j = targets.reduce((m, p) => (less(p.planAllowableM3s, m.planAllowableM3s)
+      || (!less(m.planAllowableM3s, p.planAllowableM3s) && stricter(m, p)) ? p : m))
+    for (const p of targets) if (p !== j && p.status === 'other' && stricter(p, j)) p.status = 'weaker'
     j.status = 'selected'
   }
   return { points, warnings }
